@@ -41,7 +41,7 @@ mkdir $R/DEBIAN
 (cd $R; find etc -type f -printf '/%p\n' | grep -v '^/etc/xdg/quickshell' > DEBIAN/conffiles)
 cat > $R/DEBIAN/control <<S
 Package: gust-ios27
-Version: 1.2.1
+Version: 1.2.2
 Architecture: arm64
 Maintainer: poco <poco@localhost>
 Section: x11

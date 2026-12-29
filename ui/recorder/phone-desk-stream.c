@@ -2,7 +2,8 @@
 // Sends the screen as H.264 over the socket and plays the keyboard and mouse that come back.
 // Both ways a message is: type (1 byte), length (4, little endian), data.
 //   out  1 picture: key frame (1), time stamp in ms (4), one access unit   2 size: width, height (2+2)
-//   in   2 pointer: x, y of 0..65535 (2+2)   3 button: code (2), down (1)   4 wheel: x, y in 1/120 notches (2+2, signed)
+//   in   2 pointer: x, y of 0..65535 (2+2)   3 button: code (2), down (1)   4 scroll: x, y (2+2, signed), kind (1):
+//        0 fingers, in 1/64 of a point   1 a wheel, in 1/120 of a notch   2 the fingers are gone
 //        5 key: evdev code (2), down (1)     6 picture shown: time stamp (4)   7 still here   8 let go of all keys
 //        9 stop   10 a key frame, please
 //   out  11 sound: 10 ms, 48000 Hz, 16 bit, stereo; nothing while it is quiet. It comes from SOUND-FD.
@@ -275,6 +276,20 @@ static int pass_on(const uint8_t *h, uint32_t n)
 	}
 	return 1;
 }
+static void wheel(int x, int y, int kind)
+{
+	const int by[2] = { y, x };     /* vertical is axis 0 */
+
+	for (int i = 0; i < 2; i++) {
+		if (kind == 2) zwlr_virtual_pointer_v1_axis_stop(mouse, ms(), i);
+		else if (!by[i]) continue;
+		else if (kind == 1 && by[i] / 120) zwlr_virtual_pointer_v1_axis_discrete(mouse, ms(), i, wl_fixed_from_double(by[i] * 15.0 / 120), by[i] / 120);
+		else zwlr_virtual_pointer_v1_axis(mouse, ms(), i, wl_fixed_from_double(kind == 1 ? by[i] * 15.0 / 120 : by[i] / 64.0));
+		/* After the movement: Hyprland keeps it for the last axis that moved. As a wheel it would make whole notches of it. */
+		zwlr_virtual_pointer_v1_axis_source(mouse, kind == 1 ? WL_POINTER_AXIS_SOURCE_WHEEL : WL_POINTER_AXIS_SOURCE_FINGER);
+	}
+	zwlr_virtual_pointer_v1_frame(mouse);
+}
 static void *input(void *arg)
 {
 	uint8_t h[5], b[64];
@@ -290,11 +305,7 @@ static void *input(void *arg)
 		switch (h[0]) {
 		case 2: zwlr_virtual_pointer_v1_motion_absolute(mouse, ms(), u, v, 65535, 65535); zwlr_virtual_pointer_v1_frame(mouse); break;
 		case 3: zwlr_virtual_pointer_v1_button(mouse, ms(), u, !!b[2]); zwlr_virtual_pointer_v1_frame(mouse); break;
-		case 4:
-			zwlr_virtual_pointer_v1_axis_source(mouse, WL_POINTER_AXIS_SOURCE_FINGER);
-			if (v) zwlr_virtual_pointer_v1_axis(mouse, ms(), WL_POINTER_AXIS_VERTICAL_SCROLL, wl_fixed_from_double((int16_t)v * 15.0 / 120));
-			if (u) zwlr_virtual_pointer_v1_axis(mouse, ms(), WL_POINTER_AXIS_HORIZONTAL_SCROLL, wl_fixed_from_double((int16_t)u * 15.0 / 120));
-			zwlr_virtual_pointer_v1_frame(mouse); break;
+		case 4: wheel((int16_t)u, (int16_t)v, b[4]); break;
 		case 5: key(u, !!b[2]); break;
 		case 6:
 			memcpy(&t, b, 4);

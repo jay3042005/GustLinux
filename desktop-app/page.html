@@ -153,9 +153,31 @@ c.addEventListener("pointermove", at);
 c.addEventListener("pointerdown", e => { c.setPointerCapture(e.pointerId); });
 for (const [name, down] of [["mousedown", 1], ["mouseup", 0]]) addEventListener(name, e => { e.preventDefault(); at(e); send(3, 3, v => { v.setUint16(5, buttons[e.button] ?? 0x110, true); v.setUint8(7, down); }); });
 addEventListener("contextmenu", e => e.preventDefault());
+// Fingers on a touchpad and a mouse wheel are different things for the phone. Fingers: 1/64 of a point, what is too
+// small to send is kept, and the phone has to hear when they are gone, or a program takes all that follows for the
+// same movement. Windows lets it run out by itself, so that comes late enough that the phone does not do it again.
+const scroll = (x, y, kind) => send(4, 5, v => { v.setInt16(5, x, true); v.setInt16(7, y, true); v.setUint8(9, kind); });
+const FINGERS = 0, WHEEL = 1, GONE = 2, CTRL = 29;
+const press = (code, down) => send(5, 3, v => { v.setUint16(5, code, true); v.setUint8(7, down); });
+let fingers = 0, restX = 0, restY = 0, pinch = 0;
+const gone = () => { fingers = 0; restX = restY = 0; scroll(0, 0, GONE); };
 addEventListener("wheel", e => {
   e.preventDefault();
-  const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1.2, n = x => Math.max(-32000, Math.min(32000, Math.round(x * k)));
-  send(4, 4, v => { v.setInt16(5, n(e.deltaX), true); v.setInt16(7, n(e.deltaY), true); });
+  if (e.ctrlKey) {     // two fingers apart or together; the real key never gets here, Program.cs takes it
+    pinch += e.deltaY;
+    const n = Math.trunc(pinch / 25);
+    if (n) { pinch -= n * 25; press(CTRL, 1); scroll(0, n * 120, WHEEL); press(CTRL, 0); }
+    return;
+  }
+  const notch = d => d && d % 120 === 0, limit = x => Math.max(-32000, Math.min(32000, x));
+  if (!fingers && (e.deltaMode || (notch(e.wheelDeltaY) && !e.wheelDeltaX && e.wheelDeltaY !== -3 * e.deltaY) || (notch(e.wheelDeltaX) && !e.wheelDeltaY && e.wheelDeltaX !== -3 * e.deltaX))) {
+    scroll(limit(-e.wheelDeltaX), limit(-e.wheelDeltaY), WHEEL);
+    return;
+  }
+  restX += e.deltaX * 0.3 * 64; restY += e.deltaY * 0.3 * 64;
+  const x = limit(Math.trunc(restX)), y = limit(Math.trunc(restY));
+  restX -= x; restY -= y;
+  if (x || y) scroll(x, y, FINGERS);
+  clearTimeout(fingers); fingers = setTimeout(gone, 160);
 }, { passive: false });
 </script>
