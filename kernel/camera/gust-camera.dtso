@@ -1,0 +1,104 @@
+// Cameras of the POCO C65: buses, sensors, receivers, sensor interface, raw writers.
+/dts-v1/;
+/plugin/;
+#include <dt-bindings/clock/mediatek,mt6768-topckgen.h>
+#include <dt-bindings/clock/mediatek,mt6768-camsys.h>
+#include <dt-bindings/clock/mediatek,mt6768-apmixedsys.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+#include <dt-bindings/pinctrl/mediatek,mt6768-pinfunc.h>
+#include <dt-bindings/memory/mediatek,mt6768-memory-port.h>
+#include <dt-bindings/power/mediatek,mt6768-power-controller.h>
+
+&pio {
+	cam_i2c2: cam-i2c2-pins { bus { pinmux = <PINMUX_GPIO103__FUNC_SCL2>, <PINMUX_GPIO104__FUNC_SDA2>; bias-pull-up; input-enable; }; };
+	cam_i2c4: cam-i2c4-pins { bus { pinmux = <PINMUX_GPIO105__FUNC_SCL4>, <PINMUX_GPIO106__FUNC_SDA4>; bias-pull-up; input-enable; }; };
+	cam_mclk0: cam-mclk0-pins { clk { pinmux = <PINMUX_GPIO99__FUNC_CMMCLK0>; drive-strength = <4>; }; };
+	cam_mclk1: cam-mclk1-pins { clk { pinmux = <PINMUX_GPIO100__FUNC_CMMCLK1>; drive-strength = <4>; }; };
+	cam_mclk2: cam-mclk2-pins { clk { pinmux = <PINMUX_GPIO108__FUNC_CMMCLK2>; drive-strength = <4>; }; };
+};
+
+&i2c2 {
+	compatible = "gust,cam-i2c";
+	pinctrl-names = "default"; pinctrl-0 = <&cam_i2c2>;
+	clock-frequency = <400000>;
+	status = "okay";
+	#address-cells = <1>; #size-cells = <0>;
+
+	camera@10 {
+		compatible = "gust,s5kjns"; reg = <0x10>;
+		clocks = <&topckgen CLK_TOP_CAMTG1_SEL>;
+		pinctrl-names = "default"; pinctrl-0 = <&cam_mclk1>;
+		dovdd-supply = <&mt6358_vcamio_reg>; dvdd-supply = <&mt6358_vcamd_reg>;
+		avdd-supply = <&mt6358_vcama2_reg>; afvdd-supply = <&mt6358_vio28_reg>;
+		reset-gpios = <&pio 102 0>; core-gpios = <&pio 178 0>;
+		orientation = <1>; rotation = <270>;
+		port { s5k_out: endpoint { remote-endpoint = <&csi1_in>; clock-lanes = <2>; data-lanes = <1 3 0 4>; link-frequencies = /bits/ 64 <684000000 630000000>; }; };
+	};
+	camera@36 {
+		compatible = "gust,sc202cs"; reg = <0x36>;
+		clocks = <&topckgen CLK_TOP_CAMTG2_SEL>;
+		pinctrl-names = "default"; pinctrl-0 = <&cam_mclk2>;
+		dovdd-supply = <&mt6358_vcamio_reg>; avdd-supply = <&mt6358_vcama1_reg>;
+		reset-gpios = <&pio 109 0>;
+		orientation = <1>; rotation = <270>;
+		port { sc_out: endpoint { remote-endpoint = <&csi2_in>; clock-lanes = <2>; data-lanes = <1>; link-frequencies = /bits/ 64 <360000000>; }; };
+	};
+};
+
+&i2c4 {
+	compatible = "gust,cam-i2c";
+	pinctrl-names = "default"; pinctrl-0 = <&cam_i2c4>;
+	clock-frequency = <400000>;
+	status = "okay";
+	#address-cells = <1>; #size-cells = <0>;
+
+	camera@10 {
+		compatible = "gust,ov8856"; reg = <0x10>;
+		clocks = <&topckgen CLK_TOP_CAMTG_SEL>;
+		pinctrl-names = "default"; pinctrl-0 = <&cam_mclk0>;
+		dovdd-supply = <&mt6358_vcamio_reg>; avdd-supply = <&mt6358_vcama1_reg>;
+		reset-gpios = <&pio 101 0>; core-gpios = <&pio 179 0>;
+		orientation = <0>; rotation = <90>;
+		port { ov_out: endpoint { remote-endpoint = <&csi0_in>; clock-lanes = <2>; data-lanes = <1 3 0 4>; link-frequencies = /bits/ 64 <360000000>; }; };
+	};
+};
+
+#define PORTS <&iommu M4U_PORT_CAM_IMGO>, <&iommu M4U_PORT_CAM_RRZO>, <&iommu M4U_PORT_CAM_AAO>, \
+	      <&iommu M4U_PORT_CAM_SOC0>, <&iommu M4U_PORT_CAM_SOC1>, <&iommu M4U_PORT_CAM_SOC2>
+#define CAMSV(n, irq, port) \
+	camsv##n: camsv@1a05##n##000 { \
+		compatible = "gust,camsv"; \
+		reg = <0 0x1a05##n##010 0 0x100>, <0 0x1a05##n##220 0 0x40>, <0 0x1a05##n##4f0 0 0x920>; \
+		interrupts = <GIC_SPI irq IRQ_TYPE_LEVEL_LOW>; \
+		clocks = <&camsys CLK_CAM_CAM>, <&camsys CLK_CAMTG>, <&camsys CLK_CAMSV0>, <&camsys CLK_CAMSV1>, <&camsys CLK_CAMSV2>; \
+		clock-names = "cam", "camtg", "camsv0", "camsv1", "camsv2"; \
+		iommus = PORTS; \
+		power-domains = <&spm MT6768_POWER_DOMAIN_CAM>; \
+		port { sv##n##_in: endpoint { remote-endpoint = <&sen_out##n>; }; }; \
+	};
+
+&{/soc} {
+	csi0: phy@11c10000 { compatible = "gust,csi-phy"; reg = <0 0x11c10000 0 0x2000>; clocks = <&mipi_rx_csi0a 0>, <&mipi_rx_csi0b 0>; #phy-cells = <0>; gust,cdphy; };
+	csi1: phy@11c12000 { compatible = "gust,csi-phy"; reg = <0 0x11c12000 0 0x2000>; clocks = <&mipi_rx_csi1a 0>, <&mipi_rx_csi1b 0>, <&mipi_rx_csi0a 0>; #phy-cells = <0>; };
+	csi2: phy@11c14000 { compatible = "gust,csi-phy"; reg = <0 0x11c14000 0 0x2000>; clocks = <&mipi_rx_csi2a 0>, <&mipi_rx_csi2b 0>, <&mipi_rx_csi0a 0>; #phy-cells = <0>; };
+
+	seninf@1a040000 {
+		compatible = "gust,seninf";
+		reg = <0 0x1a040000 0 0x8000>;
+		clocks = <&camsys CLK_CAM_SENINF>, <&topckgen CLK_TOP_SENINF_SEL>, <&topckgen CLK_TOP_CAMTM_SEL>,
+			 <&apmixedsys CLK_APMIXED_MIPIC0_26M>, <&apmixedsys CLK_APMIXED_MIPIC1_26M>;
+		clock-names = "camsys", "top_mux", "camtm", "mipic0", "mipic1";
+		power-domains = <&spm MT6768_POWER_DOMAIN_CAM>;
+		phys = <&csi0>, <&csi1>, <&csi2>;
+		phy-names = "csi0", "csi1", "csi2";
+		ports {
+			#address-cells = <1>; #size-cells = <0>;
+			port@0 { reg = <0>; csi0_in: endpoint { remote-endpoint = <&ov_out>; clock-lanes = <2>; data-lanes = <1 3 0 4>; }; };
+			port@1 { reg = <1>; csi1_in: endpoint { remote-endpoint = <&s5k_out>; clock-lanes = <2>; data-lanes = <1 3 0 4>; }; };
+			port@2 { reg = <2>; csi2_in: endpoint { remote-endpoint = <&sc_out>; clock-lanes = <2>; data-lanes = <1>; }; };
+			port@4 { reg = <4>; sen_out0: endpoint { remote-endpoint = <&sv0_in>; }; };
+		};
+	};
+	CAMSV(0, 258, 0)
+};

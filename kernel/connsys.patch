@@ -1,0 +1,314 @@
+diff --git a/bluetooth/mtk_stp_hci.c b/bluetooth/mtk_stp_hci.c
+index 73f6fbe..21ed31f 100644
+--- a/bluetooth/mtk_stp_hci.c
++++ b/bluetooth/mtk_stp_hci.c
+@@ -2,6 +2,8 @@
+ /* Native Bluetooth HCI transport over the MT6768 WMT/STP BT task. */
+ 
+ #include <linux/err.h>
++#include <linux/hex.h>
++#include <linux/if_ether.h>
+ #include <linux/jiffies.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+@@ -122,6 +124,18 @@ static int mtk_stp_recv_event(struct hci_dev *hdev, struct sk_buff *skb)
+ 	struct hci_event_hdr *hdr;
+ 	struct hci_ev_cmd_complete *cc;
+ 	struct hci_rp_read_local_commands *rp;
++	struct hci_rp_read_local_ext_features *ext;
++
++	if (skb_headlen(skb) >= sizeof(*hdr) + sizeof(*cc) + sizeof(*ext)) {
++		hdr = (struct hci_event_hdr *)skb->data;
++		cc = (struct hci_ev_cmd_complete *)(hdr + 1);
++		ext = (struct hci_rp_read_local_ext_features *)(cc + 1);
++		/* MT6768 advertises the synchronization train but rejects 0x0c77. */
++		if (hdr->evt == HCI_EV_CMD_COMPLETE &&
++		    le16_to_cpu(cc->opcode) == HCI_OP_READ_LOCAL_EXT_FEATURES &&
++		    !ext->status && ext->page == 2)
++			ext->features[0] &= ~BIT(2);
++	}
+ 
+ 	if (skb_headlen(skb) >= sizeof(*hdr) + sizeof(*cc) + sizeof(*rp)) {
+ 		hdr = (struct hci_event_hdr *)skb->data;
+@@ -389,6 +403,27 @@ static int mtk_stp_send(struct hci_dev *hdev, struct sk_buff *skb)
+ 	return 0;
+ }
+ 
++static char *address;
++module_param(address, charp, 0444);
++MODULE_PARM_DESC(address, "Bluetooth address of this phone");
++
++static int mtk_stp_setup(struct hci_dev *hdev)
++{
++	struct sk_buff *skb;
++	bdaddr_t addr;
++	u8 mac[ETH_ALEN];
++
++	if (!address || !mac_pton(address, mac))
++		return 0;
++	baswap(&addr, (bdaddr_t *)mac);
++	skb = __hci_cmd_sync(hdev, 0xfc1a, sizeof(addr), &addr, HCI_INIT_TIMEOUT);
++	if (IS_ERR(skb))
++		bt_dev_warn(hdev, "could not set the address (%ld)", PTR_ERR(skb));
++	else
++		kfree_skb(skb);
++	return 0;
++}
++
+ static int __init mtk_stp_hci_init(void)
+ {
+ 	struct mtk_stp_hci *bt;
+@@ -416,6 +451,9 @@ static int __init mtk_stp_hci_init(void)
+ 	hdev->close = mtk_stp_close;
+ 	hdev->flush = mtk_stp_flush;
+ 	hdev->send = mtk_stp_send;
++	hdev->setup = mtk_stp_setup;
++	/* Switching off cuts the power, so the address is needed every time. */
++	hci_set_quirk(hdev, HCI_QUIRK_NON_PERSISTENT_SETUP);
+ 	WRITE_ONCE(mtk_stp_bridge, bt);
+ 	ret = hci_register_dev(hdev);
+ 	if (ret < 0) {
+diff --git a/compat/mainline_emi.c b/compat/mainline_emi.c
+index 0fde935..da9f0bf 100644
+--- a/compat/mainline_emi.c
++++ b/compat/mainline_emi.c
+@@ -41,15 +41,17 @@ static u32 mpu_read(bool legacy, unsigned int region, unsigned int type,
+ 	return (u32)res.a0;
+ }
+ 
+-static bool mpu_matches(bool legacy, struct reserved_mem *rmem, unsigned int region,
++static bool legacy_read;
++
++static bool mpu_matches(struct reserved_mem *rmem, unsigned int region,
+ 			u32 apc0, u32 apc1)
+ {
+-	return mpu_read(legacy, region, MPU_READ_START, 0) ==
++	return mpu_read(legacy_read, region, MPU_READ_START, 0) ==
+ 			(rmem->base - MPU_DRAM_BASE) >> 16 &&
+-	       mpu_read(legacy, region, MPU_READ_END, 0) ==
++	       mpu_read(legacy_read, region, MPU_READ_END, 0) ==
+ 			(rmem->base + rmem->size - 1 - MPU_DRAM_BASE) >> 16 &&
+-	       (mpu_read(legacy, region, MPU_READ_APC, 0) & 0xffffff) == apc0 &&
+-	       (mpu_read(legacy, region, MPU_READ_APC, 1) & 0xffffff) == apc1;
++	       (mpu_read(legacy_read, region, MPU_READ_APC, 0) & 0xffffff) == apc0 &&
++	       (mpu_read(legacy_read, region, MPU_READ_APC, 1) & 0xffffff) == apc1;
+ }
+ 
+ static int mpu_configure(struct device *dev, struct reserved_mem *rmem,
+@@ -71,7 +73,7 @@ static int mpu_configure(struct device *dev, struct reserved_mem *rmem,
+ 			apc[domain / 8] |= 5 << (3 * (domain % 8));
+ 	}
+ 	/* A previous module load may already have locked the same reservation. */
+-	if (mpu_matches(legacy, rmem, region, apc[0], apc[1]))
++	if (mpu_matches(rmem, region, apc[0], apc[1]))
+ 		return 0;
+ 
+ 	start = (u32)(rmem->base >> 16) | region << 24;
+@@ -92,7 +94,7 @@ static int mpu_configure(struct device *dev, struct reserved_mem *rmem,
+ 				"EMI MPU region %u rejected by firmware: %#lx\n",
+ 				region, res.a0);
+ 	}
+-	if (!mpu_matches(legacy, rmem, region, apc[0], apc[1]))
++	if (!mpu_matches(rmem, region, apc[0], apc[1]))
+ 		return dev_err_probe(dev, -EIO, "EMI MPU region %u readback failed\n", region);
+ 	return 0;
+ }
+@@ -118,7 +120,9 @@ int mtk_mainline_emi_setup(struct platform_device *pdev)
+ 		return -EINVAL;
+ 	/* Stock Merlin uses the older individual READ/SET services. */
+ 	legacy = mpu_read(false, 26, MPU_READ_START, 0) == U32_MAX;
+-	if (legacy && mpu_read(true, 26, MPU_READ_START, 0) == U32_MAX)
++	/* 2 would be a region starting inside the bootloader area: not a real answer. */
++	legacy_read = legacy || mpu_read(false, 26, MPU_READ_START, 0) == 2;
++	if (legacy_read && mpu_read(true, 26, MPU_READ_START, 0) == U32_MAX)
+ 		return dev_err_probe(&pdev->dev, -EOPNOTSUPP,
+ 				     "firmware does not provide EMI MPU services\n");
+ 	ret = mpu_configure(&pdev->dev, wmt_mem, 26, false, legacy);
+diff --git a/connectivity/bt/linux_v2/Makefile b/connectivity/bt/linux_v2/Makefile
+index 1cfb830..54d34a0 100755
+--- a/connectivity/bt/linux_v2/Makefile
++++ b/connectivity/bt/linux_v2/Makefile
+@@ -272,7 +272,7 @@ endif
+ 
+ ccflags-y += -DBTMTK_LOG_LVL=0
+ ccflags-y += -D_FORTIFY_SOURCE=2
+-ccflags-y += -Werror
++ccflags-y += 
+ 
+ $(MOD_NAME)-objs := $(CFILES:.c=.o)
+ 
+diff --git a/connectivity/common/Kbuild b/connectivity/common/Kbuild
+index d93c12a..0131bdc 100644
+--- a/connectivity/common/Kbuild
++++ b/connectivity/common/Kbuild
+@@ -96,7 +96,7 @@ ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/gpu/drm/mediatek/mediatek_v2
+ ###############################################################################
+ 
+ 
+-ccflags-y += -Werror $(call cc-disable-warning,unused-but-set-variable)
++ccflags-y +=  $(call cc-disable-warning,unused-but-set-variable)
+ 
+ ifeq ($(CONFIG_MTK_COMBO_CHIP_MT6628),y)
+     ccflags-y += -D MT6628
+diff --git a/connectivity/connfem/Kbuild b/connectivity/connfem/Kbuild
+index a0d6f2f..16b5395 100644
+--- a/connectivity/connfem/Kbuild
++++ b/connectivity/connfem/Kbuild
+@@ -25,7 +25,7 @@ KBUILD_MODPOST_FAIL_ON_WARNINGS := y
+ # GCC Options
+ ###############################################################################
+ ccflags-y += -Wall
+-ccflags-y += -Werror
++ccflags-y += 
+ 
+ 
+ ###############################################################################
+diff --git a/connectivity/conninfra/Kbuild b/connectivity/conninfra/Kbuild
+index 0a9e5b0..eb9c78e 100644
+--- a/connectivity/conninfra/Kbuild
++++ b/connectivity/conninfra/Kbuild
+@@ -41,7 +41,7 @@ ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/gpu/drm/mediatek/mediatek_v2
+ ccflags-y += -I$(DEVICE_MODULES_PATH)/drivers/memory/mediatek/
+ 
+ ###############################################################################
+-ccflags-y += -Werror
++ccflags-y += 
+ ccflags-y += -Wno-error=format
+ ccflags-y += -Wno-error=format-extra-args
+ 
+diff --git a/connectivity/wlan/core/gen4m/Kbuild.main b/connectivity/wlan/core/gen4m/Kbuild.main
+index 4cfebad..1830c3a 100644
+--- a/connectivity/wlan/core/gen4m/Kbuild.main
++++ b/connectivity/wlan/core/gen4m/Kbuild.main
+@@ -186,7 +186,7 @@ ccflags-y += -DCFG_KERNEL_AN13_515=$(CONFIG_KERNEL_AN13_515)
+ ccflags-y += -DCFG_KERNEL_AN14_515=$(CONFIG_KERNEL_AN14_515)
+ ccflags-y += -DCFG_ANV_OR_LATER=$(CONFIG_KERNEL_AN15_OR_LATER)
+ 
+-ccflags-y += -Werror $(call cc-disable-warning, unused-but-set-variable)
++ccflags-y +=  $(call cc-disable-warning, unused-but-set-variable)
+ ccflags-y += $(call cc-disable-warning, attribute-warning)
+ #ccflags-y:=$(filter-out -U$(WLAN_CHIP_ID),$(ccflags-y))
+ #ccflags-y += -DLINUX -D$(WLAN_CHIP_ID)
+diff --git a/connectivity/wlan/core/gen4m/Makefile.openwrt b/connectivity/wlan/core/gen4m/Makefile.openwrt
+index 20dcf39..b271bb1 100644
+--- a/connectivity/wlan/core/gen4m/Makefile.openwrt
++++ b/connectivity/wlan/core/gen4m/Makefile.openwrt
+@@ -87,7 +87,7 @@ ccflags-y += -DWLAN_INCLUDE_PROC
+ ccflags-y += -DCFG_SUPPORT_AGPS_ASSIST=0
+ ccflags-y += -DCFG_SUPPORT_TSF_USING_BOOTTIME=1
+ ccflags-y += -DARP_MONITER_ENABLE=1
+-ccflags-y += -Werror
++ccflags-y += 
+ #ccflags-y:=$(filter-out -U$(WLAN_CHIP_ID),$(ccflags-y))
+ #ccflags-y += -DLINUX -D$(WLAN_CHIP_ID)
+ #workaround: also needed for none LINUX system
+diff --git a/connectivity/wlan/core/gen4m/include/mgmt/rlm_txpwr_init.h b/connectivity/wlan/core/gen4m/include/mgmt/rlm_txpwr_init.h
+index d206c65..ce5510c 100644
+--- a/connectivity/wlan/core/gen4m/include/mgmt/rlm_txpwr_init.h
++++ b/connectivity/wlan/core/gen4m/include/mgmt/rlm_txpwr_init.h
+@@ -260,7 +260,7 @@ struct COUNTRY_POWER_LIMIT_TABLE_DEFAULT
+ 	}
+ 	,
+ 	{	{'P', 'H'}
+-		, {48, 48, 48, 48, 48, 63, 63, 63, 63}
++		, {40, 46, 46, 48, 48, 63, 63, 63, 63}
+ 		, 0
+ 	}
+ 	,
+@@ -1463,7 +1463,7 @@ struct COUNTRY_POWER_LIMIT_TABLE_DEFAULT
+ 	}
+ 	,
+ 	{	{'P', 'H'}
+-		, {48, 48, 48, 48, 48}
++		, {40, 46, 46, 48, 48}
+ 		, 0
+ 	}
+ 	,
+diff --git a/connectivity/wlan/core/gen4m/os/linux/gl_reg_rule.c b/connectivity/wlan/core/gen4m/os/linux/gl_reg_rule.c
+index 553f314..adfe614 100644
+--- a/connectivity/wlan/core/gen4m/os/linux/gl_reg_rule.c
++++ b/connectivity/wlan/core/gen4m/os/linux/gl_reg_rule.c
+@@ -148,6 +148,22 @@ const struct ieee80211_regdomain regdom_tr = {
+ 	REG_RULE_LIGHT(5500-10, 5700+10, 160, KAL_RRF_DFS) }
+ };
+ 
++const struct ieee80211_regdomain regdom_ph = {
++	.n_reg_rules = 5,
++	.dfs_region = NL80211_DFS_FCC,
++	.reg_rules = {
++	/* channels 1..13 */
++	REG_RULE_LIGHT(2412-10, 2472+10, 40, 0),
++	/* channels 36..48 */
++	REG_RULE_LIGHT(5180-10, 5240+10, 80, KAL_RRF_AUTO_BW),
++	/* channels 52..64 */
++	REG_RULE_LIGHT(5260-10, 5320+10, 80, KAL_RRF_DFS | KAL_RRF_AUTO_BW),
++	/* channels 100..140 */
++	REG_RULE_LIGHT(5500-10, 5700+10, 160, KAL_RRF_DFS),
++	/* channels 149..165 */
++	REG_RULE_LIGHT(5745-10, 5825+10, 80, 0) }
++};
++
+ /*
+  * Step2. Decclare struct mtk_regdomain
+  */
+@@ -191,6 +207,11 @@ const struct mtk_regdomain my_regdom_tr = {
+ 	.prRegdRules = &regdom_tr
+ };
+ 
++const struct mtk_regdomain my_regdom_ph = {
++	.country_code = "PH",
++	.prRegdRules = &regdom_ph
++};
++
+ /*
+  * Step3. Register to table
+  */
+@@ -203,6 +224,7 @@ const struct mtk_regdomain *g_prRegRuleTable[] = {
+ 	&my_regdom_cz,
+ 	&my_regdom_jp,
+ 	&my_regdom_tr,
++	&my_regdom_ph,
+ 	NULL /* this NULL SHOULD be at the end of the array */
+ };
+ #endif
+diff --git a/connectivity/wlan/core/gen4m_s1/Kbuild.main b/connectivity/wlan/core/gen4m_s1/Kbuild.main
+index dd44cc3..1594732 100755
+--- a/connectivity/wlan/core/gen4m_s1/Kbuild.main
++++ b/connectivity/wlan/core/gen4m_s1/Kbuild.main
+@@ -98,7 +98,7 @@ ccflags-y += -DWLAN_INCLUDE_PROC
+ ccflags-y += -DCFG_SUPPORT_AGPS_ASSIST=0
+ ccflags-y += -DCFG_SUPPORT_TSF_USING_BOOTTIME=1
+ ccflags-y += -DARP_MONITER_ENABLE=1
+-ccflags-y += -Werror $(call cc-disable-warning, unused-but-set-variable)
++ccflags-y +=  $(call cc-disable-warning, unused-but-set-variable)
+ #ccflags-y:=$(filter-out -U$(WLAN_CHIP_ID),$(ccflags-y))
+ #ccflags-y += -DLINUX -D$(WLAN_CHIP_ID)
+ #workaround: also needed for none LINUX system
+diff --git a/connectivity/wlan/core/gen4m_s1/Makefile.openwrt b/connectivity/wlan/core/gen4m_s1/Makefile.openwrt
+index ed76d25..2f09895 100644
+--- a/connectivity/wlan/core/gen4m_s1/Makefile.openwrt
++++ b/connectivity/wlan/core/gen4m_s1/Makefile.openwrt
+@@ -87,7 +87,7 @@ ccflags-y += -DWLAN_INCLUDE_PROC
+ ccflags-y += -DCFG_SUPPORT_AGPS_ASSIST=0
+ ccflags-y += -DCFG_SUPPORT_TSF_USING_BOOTTIME=1
+ ccflags-y += -DARP_MONITER_ENABLE=1
+-ccflags-y += -Werror
++ccflags-y += 
+ #ccflags-y:=$(filter-out -U$(WLAN_CHIP_ID),$(ccflags-y))
+ #ccflags-y += -DLINUX -D$(WLAN_CHIP_ID)
+ #workaround: also needed for none LINUX system
+diff --git a/connectivity/wlan/core/gen4m_s1/include/debug.h b/connectivity/wlan/core/gen4m_s1/include/debug.h
+index 897169c..496d395 100644
+--- a/connectivity/wlan/core/gen4m_s1/include/debug.h
++++ b/connectivity/wlan/core/gen4m_s1/include/debug.h
+@@ -112,9 +112,7 @@ extern uint32_t get_wifi_standalone_log_mode(void);
+ #define DBG_LOG_LEVEL_DEFAULT \
+ 	(DBG_CLASS_ERROR | \
+ 	DBG_CLASS_WARN | \
+-	DBG_CLASS_STATE | \
+-	DBG_CLASS_EVENT | \
+-	DBG_CLASS_INFO)
++	DBG_CLASS_STATE)
+ #define DBG_LOG_LEVEL_MORE \
+ 	(DBG_LOG_LEVEL_DEFAULT | \
+ 	DBG_CLASS_TRACE)

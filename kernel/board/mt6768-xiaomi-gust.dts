@@ -1,0 +1,1281 @@
+// SPDX-License-Identifier: GPL-2.0+
+/*
+ * Copyright (c) 2025-2026 Roman Vivchar <rva333@protonmail.com>
+ */
+
+/dts-v1/;
+#include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/clock/mediatek,mt6768-topckgen.h>
+#include <dt-bindings/clock/mediatek,mt6768-infracfg-ao.h>
+#include "mt6768.dtsi"
+#include "mt6358.dtsi"
+
+/ {
+	model = "Xiaomi POCO C65";
+	compatible = "xiaomi,gust", "mediatek,mt6768";
+	chassis-type = "handset";
+
+	aliases {
+		serial0 = &uart0;
+	};
+
+	chosen {
+		bootargs = "rdinit=/init console=tty0 loglevel=7 clk_ignore_unused pd_ignore_unused panic=20 ramoops.mem_address=0x4d010000 ramoops.mem_size=0xe0000 ramoops.pmsg_size=0x10000 ramoops.console_size=0x40000";
+	};
+
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0 0x40000000 0 0>;
+	};
+
+	reg_lcd_bias_enn: regulator-lcd-bias-enn {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd_bias_enn";
+		regulator-min-microvolt = <5500000>;
+		regulator-max-microvolt = <5500000>;
+		gpio = <&pio 165 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&panel_enn_pins>;
+		pinctrl-names = "default";
+		enable-active-high;
+		startup-delay-us = <5000>;
+	};
+
+	reg_lcd_bias_enp: regulator-lcd-bias-enp {
+		compatible = "regulator-fixed";
+		regulator-name = "lcd_bias_enp";
+		regulator-min-microvolt = <5500000>;
+		regulator-max-microvolt = <5500000>;
+		gpio = <&pio 169 GPIO_ACTIVE_HIGH>;
+		pinctrl-0 = <&panel_enp_pins>;
+		pinctrl-names = "default";
+		enable-active-high;
+		startup-delay-us = <3000>;
+	};
+
+	dvfsrc_vcore: regulator-vcore-lk {
+		compatible = "regulator-fixed";
+		regulator-name = "vcore-lk";
+		regulator-min-microvolt = <800000>;
+		regulator-max-microvolt = <800000>;
+		regulator-always-on;
+	};
+
+	reg_vsys: regulator-vsys {
+		compatible = "regulator-fixed";
+		regulator-name = "vsys";
+		regulator-always-on;
+		regulator-boot-on;
+	};
+
+	reserved-memory {
+		ranges;
+		#address-cells = <2>;
+		#size-cells = <2>;
+
+		/* 384 KiB reserved for ARM Trusted Firmware */
+	};
+
+};
+
+&cci {
+	proc-supply = <&mt6358_vproc12_reg>;
+};
+
+&cpu0 {
+	proc-supply = <&mt6358_vproc12_reg>;
+};
+
+&cpu1 {
+	proc-supply = <&mt6358_vproc12_reg>;
+};
+
+&cpu2 {
+	proc-supply = <&mt6358_vproc12_reg>;
+};
+
+&cpu3 {
+	proc-supply = <&mt6358_vproc12_reg>;
+};
+
+&cpu4 {
+	proc-supply = <&mt6358_vproc12_reg>;
+};
+
+&cpu5 {
+	proc-supply = <&mt6358_vproc12_reg>;
+};
+
+&cpu6 {
+	proc-supply = <&mt6358_vproc11_reg>;
+};
+
+&cpu7 {
+	proc-supply = <&mt6358_vproc11_reg>;
+};
+
+&gpu {
+	mali-supply = <&mt6358_vgpu_reg>;
+	status = "okay";
+};
+
+&keyboard {
+	debounce-delay-ms = <32>;
+	pinctrl-0 = <&keyboard_pins>;
+	pinctrl-names = "default";
+
+	keypad,num-rows = <1>;
+	keypad,num-columns = <1>;
+	linux,keymap = <MATRIX_KEY(0x00, 0x00, KEY_VOLUMEDOWN)>;
+
+	status = "okay";
+};
+
+&mfg_async {
+	domain-supply = <&mt6358_vsram_gpu_reg>;
+};
+
+&mfg {
+	domain-supply = <&mt6358_vgpu_reg>;
+};
+
+&mmc0 {
+	bus-width = <8>;
+	max-frequency = <200000000>;
+	cap-mmc-highspeed;
+	mmc-ddr-1_8v;
+	mmc-hs200-1_8v;
+	mmc-hs400-1_8v;
+	cap-mmc-hw-reset;
+	no-sdio;
+	no-sd;
+	non-removable;
+	supports-cqe;
+	cap-mmc-hw-reset;
+	hs400-ds-delay = <0x12814>;
+	vmmc-supply = <&mt6358_vemc_reg>;
+	vqmmc-supply = <&mt6358_vio18_reg>;
+	pinctrl-0 = <&mmc0_default_pins>;
+	pinctrl-1 = <&mmc0_uhs_pins>;
+	pinctrl-names = "default", "state_uhs";
+
+	status = "okay";
+};
+
+&mmc1 {
+	assigned-clocks = <&apmixedsys CLK_APMIXED_MSDCPLL>,
+			  <&topckgen CLK_TOP_MSDC30_1_SEL>;
+	assigned-clock-rates = <400000000>;
+	assigned-clock-parents = <0>, <&topckgen CLK_TOP_MSDCPLL_D2>;
+
+	bus-width = <4>;
+	max-frequency = <200000000>;
+	cap-sd-highspeed;
+	sd-uhs-sdr12;
+	sd-uhs-sdr25;
+	sd-uhs-sdr50;
+	sd-uhs-sdr104;
+	sd-uhs-ddr50;
+	no-mmc;
+	no-sdio;
+	cd-gpios = <&pio 18 GPIO_ACTIVE_HIGH>;
+	vmmc-supply = <&mt6358_vmch_reg>;
+	vqmmc-supply = <&mt6358_vmc_reg>;
+
+	/*
+	 * SIM and microSD tray shares the same output detect pin. All 3 GPIOs
+	 * for microSD, SIM1 and SIM2 detection must be pulled up high to avoid
+	 * breaking each other.
+	 */
+	pinctrl-0 = <&mmc1_pins>, <&sim_pins>;
+	pinctrl-1 = <&mmc1_pins>, <&sim_pins>;
+	pinctrl-names = "default", "state_uhs";
+
+	status = "okay";
+};
+
+&mt6358keys {
+	mediatek,long-press-mode = <1>;
+	power-off-time-sec = <0>;
+
+	home {
+		linux,keycodes = <KEY_VOLUMEUP>;
+	};
+};
+
+/* PMIC analog supply */
+&mt6358_vaux18_reg {
+	regulator-always-on;
+};
+
+/* Battery NTC pull-up */
+&mt6358_vbif28_reg {
+	regulator-always-on;
+};
+
+&mt6358_vdram2_reg {
+	regulator-always-on;
+};
+
+&mt6358_vgpu_reg {
+	regulator-min-microvolt = <612500>;
+	regulator-max-microvolt = <950000>;
+
+	regulator-coupled-with = <&mt6358_vsram_gpu_reg>;
+	regulator-coupled-max-spread = <100000>;
+};
+
+&mt6358_vsram_gpu_reg {
+	regulator-min-microvolt = <850000>;
+	regulator-max-microvolt = <1050000>;
+
+	regulator-coupled-with = <&mt6358_vgpu_reg>;
+	regulator-coupled-max-spread = <100000>;
+};
+
+&mt6358regulator {
+	vs1-ldo1-supply = <&mt6358_vs1_reg>;
+	vs2-ldo1-supply = <&mt6358_vdram1_reg>;
+	vs2-ldo2-supply = <&mt6358_vs2_reg>;
+	vs2-ldo3-supply = <&mt6358_vs2_reg>;
+	vs2-ldo4-supply = <&mt6358_vs2_reg>;
+};
+
+&pio {
+	aud_clk_miso_off: aud-clk-miso-off-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO140__FUNC_GPIO140>,
+				 <PINMUX_GPIO141__FUNC_GPIO141>;
+		};
+	};
+
+	aud_clk_miso_on: aud-clk-miso-on-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO140__FUNC_AUD_CLK_MISO>,
+				 <PINMUX_GPIO141__FUNC_AUD_SYNC_MISO>;
+			drive-strength = <4>;
+		};
+	};
+
+	aud_clk_mosi_off: aud-clk-mosi-off-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO136__FUNC_GPIO136>,
+				 <PINMUX_GPIO137__FUNC_GPIO137>;
+		};
+	};
+
+	aud_clk_mosi_on: aud-clk-mosi-on-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO136__FUNC_AUD_CLK_MOSI>,
+				 <PINMUX_GPIO137__FUNC_AUD_SYNC_MOSI>;
+			drive-strength = <4>;
+		};
+	};
+
+	aud_dat_miso_off: aud-dat-miso-off-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO142__FUNC_GPIO142>,
+				 <PINMUX_GPIO143__FUNC_GPIO143>;
+			input-enable;
+			bias-disable;
+		};
+	};
+
+	aud_dat_miso_on: aud-dat-miso-on-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO142__FUNC_AUD_DAT_MISO0>,
+				 <PINMUX_GPIO143__FUNC_AUD_DAT_MISO1>;
+			input-schmitt-enable;
+			bias-disable;
+		};
+	};
+
+	aud_dat_mosi_off: aud-dat-mosi-off-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO138__FUNC_GPIO138>,
+				 <PINMUX_GPIO139__FUNC_GPIO139>;
+			input-enable;
+			bias-disable;
+		};
+	};
+
+	aud_dat_mosi_on: aud-dat-mosi-on-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO138__FUNC_AUD_DAT_MOSI0>,
+				 <PINMUX_GPIO139__FUNC_AUD_DAT_MOSI1>;
+			drive-strength = <4>;
+		};
+	};
+
+	aud_gpio_i2s0_off: aud-gpio-i2s0-off-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO40__FUNC_GPIO40>;
+		};
+	};
+
+	aud_gpio_i2s0_on: aud-gpio-i2s0-on-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO40__FUNC_I2S0_DI>;
+		};
+	};
+
+	aud_gpio_i2s1_off: aud-gpio-i2s1-off-pins {
+	};
+
+	aud_gpio_i2s1_on: aud-gpio-i2s1-on-pins {
+	};
+
+	aud_gpio_i2s2_off: aud-gpio-i2s2-off-pins {
+	};
+
+	aud_gpio_i2s2_on: aud-gpio-i2s2-on-pins {
+	};
+
+	aud_gpio_i2s3_off: aud-gpio-i2s3-off-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO36__FUNC_GPIO36>,
+				 <PINMUX_GPIO37__FUNC_GPIO37>,
+				 <PINMUX_GPIO38__FUNC_GPIO38>;
+		};
+	};
+
+	aud_gpio_i2s3_on: aud-gpio-i2s3-on-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO36__FUNC_I2S3_BCK>,
+				 <PINMUX_GPIO37__FUNC_I2S3_LRCK>,
+				 <PINMUX_GPIO38__FUNC_I2S3_DO>;
+		};
+	};
+
+	i2c0_pins: i2c0-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO83__FUNC_SCL0>,
+				 <PINMUX_GPIO82__FUNC_SDA0>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	i2c1_pins: i2c1-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO84__FUNC_SCL1>,
+				 <PINMUX_GPIO81__FUNC_SDA1>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	i2c7_pins: i2c7-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO175__FUNC_SCL7>,
+				 <PINMUX_GPIO176__FUNC_SDA7>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	keyboard_pins: keyboard-pins {
+		pins-col {
+			pinmux = <PINMUX_GPIO93__FUNC_KPCOL0>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+			input-enable;
+		};
+	};
+
+	mmc0_default_pins: mmc0-default-pins {
+		pins-clk {
+			pinmux = <PINMUX_GPIO124__FUNC_MSDC0_CLK>;
+			drive-strength = <4>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+
+		pins-cmd-dat {
+			pinmux = <PINMUX_GPIO123__FUNC_MSDC0_DAT0>,
+				 <PINMUX_GPIO128__FUNC_MSDC0_DAT1>,
+				 <PINMUX_GPIO125__FUNC_MSDC0_DAT2>,
+				 <PINMUX_GPIO132__FUNC_MSDC0_DAT3>,
+				 <PINMUX_GPIO126__FUNC_MSDC0_DAT4>,
+				 <PINMUX_GPIO129__FUNC_MSDC0_DAT5>,
+				 <PINMUX_GPIO127__FUNC_MSDC0_DAT6>,
+				 <PINMUX_GPIO130__FUNC_MSDC0_DAT7>,
+				 <PINMUX_GPIO122__FUNC_MSDC0_CMD>;
+			input-enable;
+			drive-strength = <4>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+
+		pins-ds {
+			pinmux = <PINMUX_GPIO131__FUNC_MSDC0_DSL>;
+			drive-strength = <4>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+
+		pins-rst {
+			pinmux = <PINMUX_GPIO133__FUNC_MSDC0_RSTB>;
+			drive-strength = <4>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+	};
+
+	mmc0_uhs_pins: mmc0-uhs-pins {
+		pins-clk {
+			pinmux = <PINMUX_GPIO124__FUNC_MSDC0_CLK>;
+			drive-strength = <6>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+
+		pins-cmd {
+			pinmux = <PINMUX_GPIO122__FUNC_MSDC0_CMD>;
+			drive-strength = <4>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+			input-enable;
+		};
+
+		pins-dat {
+			pinmux = <PINMUX_GPIO123__FUNC_MSDC0_DAT0>,
+				 <PINMUX_GPIO128__FUNC_MSDC0_DAT1>,
+				 <PINMUX_GPIO125__FUNC_MSDC0_DAT2>,
+				 <PINMUX_GPIO132__FUNC_MSDC0_DAT3>,
+				 <PINMUX_GPIO126__FUNC_MSDC0_DAT4>,
+				 <PINMUX_GPIO129__FUNC_MSDC0_DAT5>,
+				 <PINMUX_GPIO127__FUNC_MSDC0_DAT6>,
+				 <PINMUX_GPIO130__FUNC_MSDC0_DAT7>;
+			input-enable;
+			drive-strength = <6>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+
+		pins-ds {
+			pinmux = <PINMUX_GPIO131__FUNC_MSDC0_DSL>;
+			drive-strength = <6>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+
+		pins-rst {
+			pinmux = <PINMUX_GPIO133__FUNC_MSDC0_RSTB>;
+			drive-strength = <4>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+	};
+
+	mmc1_pins: mmc1-pins {
+		pins-cd {
+			pinmux = <PINMUX_GPIO18__FUNC_GPIO18>;
+			bias-pull-up;
+			input-enable;
+		};
+
+		pins-clk {
+			pinmux = <PINMUX_GPIO171__FUNC_MSDC1_CLK>;
+			drive-strength = <4>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+
+		pins-cmd-dat {
+			pinmux = <PINMUX_GPIO164__FUNC_MSDC1_DAT0>,
+				 <PINMUX_GPIO163__FUNC_MSDC1_DAT1>,
+				 <PINMUX_GPIO162__FUNC_MSDC1_DAT2>,
+				 <PINMUX_GPIO161__FUNC_MSDC1_DAT3>,
+				 <PINMUX_GPIO170__FUNC_MSDC1_CMD>;
+			input-enable;
+			drive-strength = <4>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+	};
+
+	panel_enn_pins: panel-enn-pins {
+		pins-en {
+			pinmux = <PINMUX_GPIO165__FUNC_GPIO165>;
+			bias-disable;
+		};
+	};
+
+	panel_enp_pins: panel-enp-pins {
+		pins-en {
+			pinmux = <PINMUX_GPIO169__FUNC_GPIO169>;
+			bias-disable;
+		};
+	};
+
+	panel_pins: panel-pins {
+		pins-rst {
+			pinmux = <PINMUX_GPIO45__FUNC_GPIO45>;
+			bias-disable;
+		};
+	};
+
+	pwrap_pins: pwrap-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO145__FUNC_PWRAP_SPI0_CSN>,
+				 <PINMUX_GPIO146__FUNC_PWRAP_SPI0_MO>,
+				 <PINMUX_GPIO147__FUNC_PWRAP_SPI0_CK>;
+			bias-disable;
+		};
+
+		pins-mi {
+			pinmux = <PINMUX_GPIO144__FUNC_PWRAP_SPI0_MI>;
+			input-enable;
+			bias-pull-down;
+		};
+	};
+
+	sim_pins: sim-pins {
+		pins-cd {
+			pinmux = <PINMUX_GPIO46__FUNC_MD_INT2_C2K_UIM1_HOT_PLUG>,
+				 <PINMUX_GPIO47__FUNC_MD_INT1_C2K_UIM0_HOT_PLUG>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+
+	spi0_pins: spi0-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO32__FUNC_SPI0_MI>,
+				 <PINMUX_GPIO33__FUNC_SPI0_CSB>,
+				 <PINMUX_GPIO34__FUNC_SPI0_MO>,
+				 <PINMUX_GPIO35__FUNC_SPI0_CLK>;
+			drive-strength = <4>;
+			bias-disable;
+		};
+	};
+
+	spi1_pins: spi1-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO86__FUNC_SPI1_A_CSB>,
+				 <PINMUX_GPIO87__FUNC_SPI1_A_MO>,
+				 <PINMUX_GPIO88__FUNC_SPI1_A_CLK>;
+			drive-strength = <4>;
+			bias-disable;
+		};
+
+		pins-mi {
+			pinmux = <PINMUX_GPIO85__FUNC_SPI1_A_MI>;
+			drive-strength = <4>;
+			input-enable;
+			bias-pull-down;
+		};
+	};
+
+	spi3_pins: spi3-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO21__FUNC_SPI3_MI>,
+				 <PINMUX_GPIO22__FUNC_SPI3_CSB>,
+				 <PINMUX_GPIO23__FUNC_SPI3_MO>,
+				 <PINMUX_GPIO24__FUNC_SPI3_CLK>;
+			drive-strength = <4>;
+			bias-disable;
+		};
+	};
+
+	touch_pins: touch-pins {
+		pins-int {
+			pinmux = <PINMUX_GPIO1__FUNC_GPIO1>;
+			input-enable;
+			bias-disable;
+		};
+
+		pins-rst {
+			pinmux = <PINMUX_GPIO92__FUNC_GPIO92>;
+			bias-disable;
+		};
+	};
+
+	uart0_pins: uart0-pins {
+		pins-rx {
+			pinmux = <PINMUX_GPIO95__FUNC_URXD0>;
+			input-enable;
+			bias-pull-up;
+		};
+
+		pins-tx {
+			pinmux = <PINMUX_GPIO96__FUNC_UTXD0>;
+		};
+	};
+};
+
+&pmic {
+	interrupts-extended = <&pio 144 IRQ_TYPE_LEVEL_HIGH>;
+};
+
+&pwrap {
+	pinctrl-0 = <&pwrap_pins>;
+	pinctrl-names = "default";
+};
+
+&uart0 {
+	pinctrl-0 = <&uart0_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+};
+
+&u2phy {
+	status = "okay";
+};
+
+/delete-node/ &dvfsrc;
+
+&cci {
+	/delete-property/ interconnects;
+};
+
+&gpu {
+	/delete-property/ interconnects;
+};
+
+&ovl0 {
+	/delete-property/ interconnects;
+};
+
+&ovl_2l0 {
+	/delete-property/ interconnects;
+};
+
+&cpu0 {
+	/delete-property/ interconnects;
+};
+
+&cpu1 {
+	/delete-property/ interconnects;
+};
+
+&cpu2 {
+	/delete-property/ interconnects;
+};
+
+&cpu3 {
+	/delete-property/ interconnects;
+};
+
+&cpu4 {
+	/delete-property/ interconnects;
+};
+
+&cpu5 {
+	/delete-property/ interconnects;
+};
+
+&cpu6 {
+	/delete-property/ interconnects;
+};
+
+&cpu7 {
+	/delete-property/ interconnects;
+};
+
+&cci_opp {
+	opp-500000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-558000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-575000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-593000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-610000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-628000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-645000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-663000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-680000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-698000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-716000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-733000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-768000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-821000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-856000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-891000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-909000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-926000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-961000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-997000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1014000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1049000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1120000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1136000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1187000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1277000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+};
+
+&cluster0_opp {
+	opp-500000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-774000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-825000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-850000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-875000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-900000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-925000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-950000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-974000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-999000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1025000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1050000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1075000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1100000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1125000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1175000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1175000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1275000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1275000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1325000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1325000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1375000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1375000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1425000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1450000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1500000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1500000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1625000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1625000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1700000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1800000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+};
+
+&cluster1_opp {
+	opp-850000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-879000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-909000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-939000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-998000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-998000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1057000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1087000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1117000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1176000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1176000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1295000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1295000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1354000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1354000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1414000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1443000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1473000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1532000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1532000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1621000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1621000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1681000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1710000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1740000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1800000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1800000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1850000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1900000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1950000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-2000000000-0 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-2000000000-1 {
+		/delete-property/ opp-peak-kBps;
+	};
+};
+
+&gpu_opp_table {
+	opp-299000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-315000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-332000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-349000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-366000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-383000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-400000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-417000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-434000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-450000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-467000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-484000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-509000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-535000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-560000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-586000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-611000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-637000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-663000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-690000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-716000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-743000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-769000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-796000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-823000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-850000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-875000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-900000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-925000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-950000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-975000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+	opp-1000000000 {
+		/delete-property/ opp-peak-kBps;
+	};
+};
+
+&svs {
+	status = "disabled";
+};
+
+&dsi0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	panel: panel@0 {
+		compatible = "xiaomi,gust-c3u-43-02-0a";
+		reg = <0>;
+		pinctrl-0 = <&panel_pins>;
+		pinctrl-names = "default";
+		vddio-supply = <&mt6358_vio18_reg>;
+		vddpos-supply = <&reg_lcd_bias_enp>;
+		vddneg-supply = <&reg_lcd_bias_enn>;
+		reset-gpios = <&pio 45 GPIO_ACTIVE_LOW>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&dsi_out>;
+			};
+		};
+	};
+};
+
+&dsi_out {
+	remote-endpoint = <&panel_in>;
+};
+
+&mipi_tx0 {
+	status = "okay";
+};
+
+/* The stock driver never pulls the touch reset line; keep it released. */
+&touch_pins {
+	pins-rst {
+		output-high;
+	};
+};
+
+&spi0 {
+	mediatek,pad-select = <0>;
+	pinctrl-0 = <&spi0_pins>;
+	pinctrl-names = "default";
+	status = "okay";
+
+	touchscreen@0 {
+		compatible = "novatek,nt36528-ts";
+		reg = <0>;
+		interrupts-extended = <&pio 1 IRQ_TYPE_EDGE_RISING>;
+		spi-max-frequency = <9600000>;
+		pinctrl-0 = <&touch_pins>;
+		pinctrl-names = "default";
+		iovcc-supply = <&mt6358_vio18_reg>;
+		firmware-name = "novatek/gust-nt36528.bin";
+		panel = <&panel>;
+	};
+};
+
+&usb {
+	dr_mode = "peripheral";
+	status = "okay";
+};
+
+/* Battery: 5000 mAh, profile from the stock battery2 table (id voltage 1.40 V), 25 C. */
+/ {
+battery: battery {
+	compatible = "simple-battery";
+	charge-full-design-microamp-hours = <5000000>;
+	charge-term-current-microamp = <256000>;
+	constant-charge-current-max-microamp = <448000>;
+	constant-charge-voltage-max-microvolt = <4448000>;
+	precharge-current-microamp = <256000>;
+	voltage-min-design-microvolt = <3400000>;
+	voltage-max-design-microvolt = <4450000>;
+	operating-range-celsius = <0 60>;
+	ocv-capacity-celsius = <25>;
+	ocv-capacity-table-0 =
+		<4420000 100>, <4401800 99>, <4385700 98>, <4370700 97>, <4356400 96>, <4342600 95>,
+		<4328900 94>, <4315000 93>, <4301100 92>, <4287200 91>, <4273200 90>, <4259900 89>,
+		<4246900 87>, <4233800 86>, <4221000 85>, <4209000 84>, <4196800 83>, <4184700 82>,
+		<4173100 81>, <4161400 80>, <4149500 79>, <4138000 78>, <4125900 77>, <4114600 76>,
+		<4102700 75>, <4091300 74>, <4080000 73>, <4068700 72>, <4057700 71>, <4047200 70>,
+		<4036800 69>, <4026400 68>, <4016000 67>, <4006200 66>, <3996200 65>, <3986600 64>,
+		<3977700 63>, <3968200 61>, <3959500 60>, <3950000 59>, <3941100 58>, <3932400 57>,
+		<3923300 56>, <3912900 55>, <3900800 54>, <3887800 53>, <3875600 52>, <3866500 51>,
+		<3858400 50>, <3851100 49>, <3844800 48>, <3839400 47>, <3833400 46>, <3828300 45>,
+		<3823900 44>, <3819600 43>, <3815200 42>, <3810900 41>, <3806800 40>, <3803500 39>,
+		<3800900 37>, <3797400 36>, <3794700 35>, <3792100 34>, <3790000 33>, <3787900 32>,
+		<3785800 31>, <3784800 30>, <3783100 29>, <3781300 28>, <3779600 27>, <3777300 26>,
+		<3774700 25>, <3771800 24>, <3768400 23>, <3764800 22>, <3760500 21>, <3756200 20>,
+		<3752500 19>, <3749000 18>, <3745100 17>, <3740300 16>, <3734000 15>, <3726300 14>,
+		<3717700 13>, <3706900 11>, <3693900 10>, <3675500 9>, <3650200 8>, <3620700 7>,
+		<3594900 6>, <3574000 5>, <3555800 4>, <3537600 3>, <3512800 2>, <3470200 1>,
+		<3403900 0>;
+};
+
+/* 100k NTC to ground, 100k pull-up to 2.8 V on PMIC AUXADC BAT_TEMP (as stock: 1.224 V at 30 C). */
+battery_thermistor: thermistor-battery {
+	compatible = "murata,ncp03wf104";
+	io-channels = <&pmic_adc MT6358_AUXADC_BAT_TEMP>;
+	pullup-uv = <2800000>;
+	pullup-ohm = <100000>;
+	pulldown-ohm = <0>;
+	#io-channel-cells = <0>;
+};
+};
+
+&mt6358gauge {
+	io-channels = <&pmic_adc MT6358_AUXADC_BATADC>, <&battery_thermistor>;
+	io-channel-names = "voltage", "temp";
+	monitored-battery = <&battery>;
+	shunt-resistor-micro-ohms = <5000>;
+	power-supplies = <&charger>;
+	mediatek,car-tune-value = <1000>;
+	status = "okay";
+};
+
+&pio {
+	i2c6_pins: i2c6-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO89__FUNC_SCL6>,
+				 <PINMUX_GPIO90__FUNC_SDA6>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	charger_pins: charger-pins {
+		pins-int {
+			pinmux = <PINMUX_GPIO20__FUNC_GPIO20>;
+			input-enable;
+			bias-pull-up;
+		};
+	};
+};
+
+/* Charger: BQ25890 type (PN 3) at 0x6a. Limits from stock: USB 550 mA, 4.45 V max.
+ * Here lower: 500 mA input, 448 mA charge, 4.448 V. Keep the bootloader state
+ * (linux,skip-reset) so a failed probe leaves its settings. */
+&i2c6 {
+	pinctrl-0 = <&i2c6_pins>;
+	pinctrl-names = "default";
+	clock-frequency = <100000>;
+	status = "okay";
+
+	charger: charger@6a {
+		compatible = "ti,bq25890";
+		reg = <0x6a>;
+		interrupt-parent = <&pio>;
+		interrupts = <20 IRQ_TYPE_EDGE_FALLING>;
+		pinctrl-0 = <&charger_pins>;
+		pinctrl-names = "default";
+		linux,skip-reset;
+		ti,battery-regulation-voltage = <4448000>;
+		ti,charge-current = <448000>;
+		ti,termination-current = <256000>;
+		ti,precharge-current = <256000>;
+		ti,minimum-sys-voltage = <3500000>;
+		ti,boost-voltage = <5000000>;
+		ti,boost-max-current = <2400000>;
+		ti,thermal-regulation-threshold = <120>;
+	};
+};
+
+&spm {
+	power-domain@MT6768_POWER_DOMAIN_CONN {
+		reg = <MT6768_POWER_DOMAIN_CONN>;
+		clocks = <&topckgen CLK_TOP_MD2_32K>,
+			 <&topckgen CLK_TOP_MD2_26M>,
+			 <&infracfg_ao CLK_INFRA_PMIC_CONN>;
+		clock-names = "conn", "conn1", "pmic";
+	};
+};
+
+/ {
+	reserved-memory {
+	wmt_reserved: consys-reserved {
+		no-map;
+		size = <0 0x400000>;
+		alignment = <0 0x1000000>;
+		alloc-ranges = <0 0x40000000 0 0x80000000>;
+	};
+
+	wifi_reserved: wifi-reserved {
+		compatible = "shared-dma-pool";
+		no-map;
+		size = <0 0x410000>;
+		alignment = <0 0x1000000>;
+		alloc-ranges = <0 0x40000000 0 0x80000000>;
+	};
+	};
+};
+
+/ {
+	soc {
+	btif: btif@1100c000 {
+		compatible = "mediatek,btif";
+		reg = <0 0x1100c000 0 0x1000>,
+		      <0 0x11000b80 0 0x80>,
+		      <0 0x11000c00 0 0x80>;
+		interrupts = <GIC_SPI 133 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_SPI 115 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_SPI 141 IRQ_TYPE_LEVEL_LOW>;
+		clocks = <&infracfg_ao CLK_INFRA_BTIF>,
+			 <&infracfg_ao CLK_INFRA_AP_DMA>;
+		clock-names = "btifc", "apdmac";
+	};
+
+	consys: consys@18002000 {
+		compatible = "mediatek,mt6768-consys";
+		reg = <0 0x18002000 0 0x1000>,
+		      <0 0x10007000 0 0x100>,
+		      <0 0x10001000 0 0x1000>,
+		      <0 0x10006000 0 0x1000>,
+		      <0 0x18007000 0 0x1000>,
+		      <0 0x180b1000 0 0x1000>,
+		      <0 0x180a3000 0 0x1000>,
+		      <0 0x180a5000 0 0x800>,
+		      <0 0x180c1000 0 0x1000>,
+		      <0 0x18004000 0 0x1000>;
+		interrupts = <GIC_SPI 284 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_SPI 78 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_SPI 287 IRQ_TYPE_EDGE_RISING>;
+		power-domains = <&spm MT6768_POWER_DOMAIN_CONN>;
+		memory-region = <&wmt_reserved>;
+		vcn18-supply = <&mt6358_vcn18_reg>;
+		vcn28-supply = <&mt6358_vcn28_reg>;
+		vcn33_bt-supply = <&mt6358_vcn33_reg>;
+		vcn33_wifi-supply = <&mt6358_vcn33_reg>;
+	};
+
+	wifi: wifi@18000000 {
+		compatible = "mediatek,wifi";
+		reg = <0 0x18000000 0 0x100000>;
+		interrupts = <GIC_SPI 285 IRQ_TYPE_LEVEL_LOW>;
+		memory-region = <&wifi_reserved>;
+		flavor-bin = "a";
+	};
+	};
+};

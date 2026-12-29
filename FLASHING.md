@@ -34,6 +34,8 @@ Never write preloader, lk, tee, gz, md1img, partition tables, nv*, persist, prot
 
 ## Linux installation order (developer images only)
 
+**Do not use the [kernel prerelease](kernel/README.md) as a Fastboot image.** `Image.gz` has no Android boot header, initramfs or stock bootloader DTB. Neither it nor the standalone Linux DTB, modules or source archive can replace the private images in the examples below.
+
 There is no public complete image yet. `arch-mobile-ui.tar.gz` is a UI overlay, **not** flashable. The old private `out\arch-userdata.img` lacks Quickshell and the power-off module and contains a configured SSH authorized-keys file. Do not distribute it or use it as the new mobile release.
 
 1. Back up files, original boot, system and userdata separately and verify recovery access. Do not proceed with a broken or unidentified custom-ROM base. Verify checksums for both artifacts and the kernel/module build match. The boot image must keep the original bootloader DTB, matching header and Linux device tree. The root must be ext4 labeled `gustroot`, sized for the actual userdata partition, with matching firmware, modules, systemd, power-off driver and enabled charge guard.

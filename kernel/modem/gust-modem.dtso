@@ -1,0 +1,20 @@
+// Modem of the POCO C65: doorbell interrupts and clocks. Addresses are in the driver.
+/dts-v1/;
+/plugin/;
+#include <dt-bindings/clock/mediatek,mt6768-infracfg-ao.h>
+#include <dt-bindings/interrupt-controller/arm-gic.h>
+#include <dt-bindings/interrupt-controller/irq.h>
+
+&{/soc} {
+	modem {
+		compatible = "gust,modem";
+		interrupts = <GIC_SPI 0xa4 IRQ_TYPE_LEVEL_LOW>, <GIC_SPI 0xa5 IRQ_TYPE_LEVEL_LOW>,
+			     <GIC_SPI 0x4b IRQ_TYPE_EDGE_FALLING>, <GIC_SPI 180 IRQ_TYPE_LEVEL_HIGH>;
+		clocks = <&infracfg_ao CLK_INFRA_CCIF_AP>, <&infracfg_ao CLK_INFRA_CCIF_MD>,
+			 <&infracfg_ao CLK_INFRA_CCIF1_AP>, <&infracfg_ao CLK_INFRA_CCIF1_MD>,
+			 <&infracfg_ao CLK_INFRA_CCIF2_AP>, <&infracfg_ao CLK_INFRA_CCIF2_MD>,
+			 <&infracfg_ao CLK_INFRA_CLDMA_BCLK>;
+		vmodem-supply = <&mt6358_vmodem_reg>;
+		clock-names = "ccif", "ccif-md", "ccif1", "ccif1-md", "ccif2", "ccif2-md", "cldma";
+	};
+};

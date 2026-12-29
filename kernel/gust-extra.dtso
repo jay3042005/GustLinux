@@ -1,0 +1,32 @@
+// Audio routing and speaker amplifier for the POCO C65.
+/dts-v1/;
+/plugin/;
+
+&mt6358codec {
+	Avdd-supply = <&mt6358_vaud28_reg>;
+};
+
+&afe {
+	pinctrl-names = "aud_clk_mosi_off", "aud_clk_mosi_on", "aud_clk_miso_off", "aud_clk_miso_on",
+			"aud_dat_mosi_off", "aud_dat_mosi_on", "aud_dat_miso_off", "aud_dat_miso_on";
+	pinctrl-0 = <&aud_clk_mosi_off>;
+	pinctrl-1 = <&aud_clk_mosi_on>;
+	pinctrl-2 = <&aud_clk_miso_off>;
+	pinctrl-3 = <&aud_clk_miso_on>;
+	pinctrl-4 = <&aud_dat_mosi_off>;
+	pinctrl-5 = <&aud_dat_mosi_on>;
+	pinctrl-6 = <&aud_dat_miso_off>;
+	pinctrl-7 = <&aud_dat_miso_on>;
+	status = "okay";
+};
+
+&{/} {
+	sound {
+		compatible = "xiaomi,gust-sound";
+		mediatek,platform = <&afe>;
+		mediatek,audio-codec = <&mt6358codec>;
+		cmd-gpios = <&pio 160 0>;
+		id-gpios = <&pio 150 0>;
+		/* boost-gpios = <&pio 153 0>: low (boost on) is the stock setting and the reset state */
+	};
+};

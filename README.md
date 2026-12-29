@@ -7,7 +7,9 @@ GustLinux runs a near-mainline Linux kernel directly on the phone. It is not a c
 The goal is one phone-specific hardware layer that several distributions can share, so you can switch distributions without redoing the port.
 
 > [!IMPORTANT]
-> **[Arch mobile UI source](arch-mobile-ui/) and the [flashing and recovery guide](FLASHING.md) are available.** There is no flashable release or installer yet. The hardware results below come from one development phone.
+> **[Kernel prerelease](https://github.com/jay3042005/GustLinux/releases/tag/kernel-7.4.0-rc7-gust.1) · [Kernel source and build instructions](kernel/) · [Arch mobile UI](arch-mobile-ui/) · [Recovery guide](FLASHING.md)**
+>
+> The kernel is a developer component, not a Fastboot image. There is no complete OS installer. Hardware results below come from one development phone, not a boot test of the public rebuild.
 
 ## At a glance
 
@@ -16,7 +18,7 @@ The goal is one phone-specific hardware layer that several distributions can sha
 | Kernel | Linux 7.4-rc7, based on the `mt6768-mainline` tree, plus drivers and patches for this phone |
 | Working system | Arch Linux ARM with Hyprland and a touch interface |
 | In development | Debian 13 "trixie" ARM64 with Phosh |
-| Public release | Mobile UI source only; no system images |
+| Public release | ARM64 kernel, device tree, modules, sources and mobile UI; no system images |
 
 ## Device
 
@@ -143,7 +145,7 @@ Any future installation will need an unlocked bootloader and will erase the data
 ## Roadmap
 
 1. Finish Debian ARM64 with the shared hardware layer.
-2. Publish the kernel changes, device tree and build scripts.
+2. Boot-test the public kernel build with a clean root filesystem.
 3. Prepare and test a Fastboot package.
 4. Improve cameras, audio outputs, standby and mobile network support.
 5. Investigate sensors and call audio.
@@ -156,7 +158,7 @@ There are no release dates.
 No. Linux boots directly and replaces Android on the phone.
 
 **Can I use it as my daily phone?**
-Not at this stage. There is no public release, and calls do not work.
+Not at this stage. There is no complete installable release, and calls do not work.
 
 **Can I flash a normal Debian or Arch ARM64 image?**
 No. It would lack the kernel, modules, firmware and charging service this phone needs.
