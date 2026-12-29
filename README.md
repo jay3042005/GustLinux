@@ -18,7 +18,7 @@ The goal is one phone-specific hardware layer that several distributions can sha
 | Kernel | Linux 7.4-rc7, based on the `mt6768-mainline` tree, plus drivers and patches for this phone |
 | System | Debian 13 "trixie" ARM64 |
 | Interface | iOS 27 style touch interface on Hyprland and Quickshell; Phosh takes over if it does not start |
-| On a laptop | A desktop over the USB cable, with the [Phone Desktop](desktop-app/) program for Windows |
+| On a laptop | A desktop over the USB cable, with [PhoneDesktop.exe](https://github.com/jay3042005/GustLinux/releases/download/debian-13-test2/PhoneDesktop.exe) for Windows ([source](desktop-app/)) |
 | Download | Zip with the system, the boot image and a Windows installer |
 
 ## What is in this repository
