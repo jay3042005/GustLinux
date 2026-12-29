@@ -31,8 +31,10 @@ Scope {
         WlrLayershell.namespace: "phone-lock"
         // Typing on the laptop goes on when the phone locks; only the password box takes the keyboard.
         readonly property bool typing: visible && Power.on && face.entry
-        onTypingChanged: Desk.phoneTypes = typing
-        WlrLayershell.keyboardFocus: typing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+        onTypingChanged: { Desk.phoneTypes = typing; if (typing) taking.restart(); }
+        // Exclusive takes the keyboard, but would then keep every touch from the on-screen keyboard.
+        WlrLayershell.keyboardFocus: !typing ? WlrKeyboardFocus.None : taking.running ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
+        Timer { id: taking; interval: 400 }
         color: "black"
         LockFace { id: face; active: root.shade; anchors.fill: parent; context: ctx }
     }

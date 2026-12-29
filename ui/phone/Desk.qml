@@ -70,6 +70,6 @@ Singleton {
 
     // The on-screen keyboard is for the phone, not for text fields on the laptop.
     property bool phoneTypes: false // the password on the lock screen
-    readonly property bool away: on && !phoneTypes && (Hyprland.focusedWorkspace?.id ?? 1) > 100
+    readonly property bool away: on && !phoneTypes && Ui.drawer <= 0 && Ui.wifiAsk === "" && (Hyprland.focusedWorkspace?.id ?? 1) > 100
     onAwayChanged: Quickshell.execDetached(["gsettings", "set", "org.gnome.desktop.a11y.applications", "screen-keyboard-enabled", away ? "false" : "true"])
 }

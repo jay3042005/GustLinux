@@ -13,9 +13,11 @@ import Quickshell.Networking
 Item {
     id: root
     property string failed: ""
-    onVisibleChanged: { asking = null; failed = ""; if (Sys.wifi) Sys.wifi.scannerEnabled = visible; }
-
-    Component.onDestruction: if (visible && Sys.wifi) Sys.wifi.scannerEnabled = false
+    property bool counted: false
+    function count(shown) { if (shown === counted) return; counted = shown; Sys.wifiPages += shown ? 1 : -1; }
+    onVisibleChanged: { failed = ""; count(visible); }
+    Component.onCompleted: count(visible)
+    Component.onDestruction: count(false)
 
     ListView {
         anchors.fill: parent

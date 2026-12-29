@@ -19,6 +19,10 @@ Singleton {
     property int disk: 0
     property string uptime: ""
     readonly property var wifi: Networking.devices.values.find(d => d.type === DeviceType.Wifi) ?? null
+    // Without the scanner the networks that are not saved leave the list, also the one a password is typed for.
+    // There are several Wi-Fi pages, so they are counted here and none turns it off for another.
+    property int wifiPages: 0
+    Binding { target: root.wifi; when: root.wifi !== null; property: "scannerEnabled"; value: Power.on && (root.wifiPages > 0 || Ui.wifiAsk !== ""); restoreMode: Binding.RestoreNone }
     readonly property var network: wifi?.networks.values.find(n => n.connected) ?? null
     readonly property alias notifications: server.trackedNotifications
     property var popup: null
