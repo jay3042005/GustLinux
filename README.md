@@ -7,7 +7,7 @@ GustLinux runs a near-mainline Linux kernel directly on the phone. It is not a c
 The goal is one phone-specific hardware layer that several distributions can share, so you can switch distributions without redoing the port.
 
 > [!IMPORTANT]
-> **This repository contains documentation only.** There is no source code, image or installer to download yet. The results below come from one development phone.
+> **[Arch mobile UI source](arch-mobile-ui/) and the [flashing and recovery guide](FLASHING.md) are available.** There is no flashable release or installer yet. The hardware results below come from one development phone.
 
 ## At a glance
 
@@ -16,7 +16,7 @@ The goal is one phone-specific hardware layer that several distributions can sha
 | Kernel | Linux 7.4-rc7, based on the `mt6768-mainline` tree, plus drivers and patches for this phone |
 | Working system | Arch Linux ARM with Hyprland and a touch interface |
 | In development | Debian 13 "trixie" ARM64 with Phosh |
-| Public release | None yet |
+| Public release | Mobile UI source only; no system images |
 
 ## Device
 
@@ -127,7 +127,7 @@ Other distributions are possible in principle, but none are supported today.
 
 ## Installation
 
-**There is nothing to install yet, and this README intentionally contains no flashing commands.**
+[Build the Arch mobile interface](arch-mobile-ui/README.md) for a prepared system. The resulting archive is not a disk image. See the [Fastboot and recovery guide](FLASHING.md) for device checks, the known HyperOS vendor baseline and the limits of boot-only recovery. Its private development images are not included.
 
 The plan is a Fastboot package with a boot image and a matching distribution image. Before a first release it needs:
 

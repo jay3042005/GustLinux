@@ -1,0 +1,12 @@
+#!/bin/sh
+# The Gallery app. With a file (from Files, a browser, a chat) it shows that one in a window of its own,
+# and closing it leads back to where it was opened.
+G=$HOME/.config/quickshell/phone/gallery.qml
+[ -n "$1" ] || exec qs -p "$G" >/dev/null 2>&1
+f=$(realpath -- "$1") && [ -f "$f" ] || exit 1
+# The one from the last file goes away.
+P=$XDG_RUNTIME_DIR/phone-gallery.pid
+old=$(cat "$P" 2>/dev/null) && [ -n "$old" ] && grep -qz GALLERY_FILE= "/proc/$old/environ" 2>/dev/null && kill "$old"
+echo $$ > "$P"
+export GALLERY_FILE="$f"
+exec qs -p "$G" >/dev/null 2>&1

@@ -1,0 +1,23 @@
+#!/bin/sh
+# Apps that were swiped away, and apps that run on without a window.
+#   phone-quit <pid> [seconds]   ends the program after giving it that long to do so itself
+#   phone-quit list [pid=app]... says "pid app" for the given ones that still run, and for every Flatpak app
+if [ "$1" = list ]; then
+	shift
+	for a; do [ -d "/proc/${a%%=*}" ] && ! grep -q '^State:.Z' "/proc/${a%%=*}/status" && echo "${a%%=*} ${a#*=}"; done
+	cd "/sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/app.slice" || exit 0
+	for d in app-flatpak-*.scope; do
+		read -r pid < "$d/cgroup.procs" 2>/dev/null || continue
+		id=${d#app-flatpak-}; echo "$pid $(echo "${id%-*}" | sed 's/\\x2d/-/g')"
+	done
+	exit 0
+fi
+case $1 in ''|*[!0-9]*) exit 2;; esac
+sleep "${2:-0}"
+[ -d "/proc/$1" ] || exit 0
+# A Flatpak app has a scope of its own, everything in it belongs to the app.
+unit=$(sed -n 's|.*/\(app-flatpak-.*\.scope\)$|\1|p' "/proc/$1/cgroup")
+end() { if [ -n "$unit" ]; then systemctl --user kill -s "$2" "$unit"; else kill -s "$2" "$1"; fi 2>/dev/null; }
+end "$1" TERM
+for i in 1 2 3 4 5; do sleep 0.2; [ -d "/proc/$1" ] || exit 0; done
+end "$1" KILL

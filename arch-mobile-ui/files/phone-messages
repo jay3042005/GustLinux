@@ -1,0 +1,7 @@
+#!/bin/sh
+# The Messages app. With a number (from a notification, a tel: or sms: link) it opens that conversation.
+M=$HOME/.config/quickshell/phone/messages.qml
+to=${1#sms:}; to=${to#smsto:}; to=${to%%\?*}
+[ -n "$to" ] && qs -p "$M" ipc call messages open "$to" >/dev/null 2>&1 && exec hyprctl dispatch 'hl.dsp.focus({window="class:phone-messages"})' >/dev/null
+export MESSAGES_TO="$to"
+exec qs -p "$M" >/dev/null 2>&1

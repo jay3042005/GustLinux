@@ -1,0 +1,176 @@
+#!/usr/bin/python3
+"""The engine of the App Store: Flathub apps, installed for this user only (no root, nothing of the system changes).
+
+phone-store catalog [force]   builds ~/.cache/phone-store/{apps.json,d/<id>.json}, at most once a day
+phone-store list              installed apps and runtimes
+phone-store updates           what has an update
+phone-store install <ref> | remove <ref> | update     progress as one JSON object per line
+"""
+import gzip, json, os, shutil, subprocess, sys, time, urllib.request
+import xml.etree.ElementTree as ET
+import gi
+gi.require_version('Flatpak', '1.0')
+from gi.repository import Flatpak, GLib
+
+ARCH = 'aarch64'
+CACHE = os.path.expanduser('~/.cache/phone-store')
+API = 'https://flathub.org/api/v2/'
+
+
+def say(**o): print(json.dumps(o, ensure_ascii=False), flush=True)
+
+
+def installation():
+    i = Flatpak.Installation.new_user(None)
+    if not any(r.get_name() == 'flathub' for r in i.list_remotes(None)):
+        subprocess.run(['flatpak', 'remote-add', '--user', '--if-not-exists', 'flathub', 'https://dl.flathub.org/repo/flathub.flatpakrepo'], check=True)
+        i = Flatpak.Installation.new_user(None)
+    return i
+
+
+def hits(path, pages=1):
+    """Lists of the Flathub site. They only sort the store, so it works without them."""
+    out = []
+    for n in range(1, pages + 1):
+        try:
+            with urllib.request.urlopen(f'{API}collection/{path}?page={n}&per_page=250', timeout=20) as r: h = json.load(r)['hits']
+        except (OSError, ValueError, KeyError): break
+        out += h
+        if len(h) < 250: break
+    return out
+
+
+LANG = '{http://www.w3.org/XML/1998/namespace}lang'
+
+
+def word(c, tag):
+    """The English text; the other languages stand next to it with a mark."""
+    return next((e.text or '' for e in c.findall(tag) if LANG not in e.attrib), '')
+
+
+def plain(e):
+    """The description as text: paragraphs and lists."""
+    out = []
+    for x in e if e is not None else []:
+        if LANG in x.attrib: continue
+        if x.tag in ('ul', 'ol'): out.append('\n'.join('•  ' + ' '.join(''.join(li.itertext()).split()) for li in x if LANG not in li.attrib))
+        else: out.append(' '.join(''.join(x.itertext()).split()))
+    return '\n\n'.join(t for t in out if t)
+
+
+def fits(c):
+    """Whether its makers say it works on a small screen, and with a finger."""
+    small = touch = False
+    for k in ('requires', 'recommends', 'supports'):
+        for e in c.findall(k):
+            for d in e.findall('display_length'):
+                v = d.text or ''
+                v = int(v) if v.isdigit() else {'xsmall': 0, 'small': 360}.get(v, 9999)
+                small |= d.get('compare', 'ge') in ('ge', 'gt') and v <= 400
+            touch |= any(x.text == 'touch' for x in e.findall('control'))
+    return small and touch
+
+
+def catalog(force):
+    index = f'{CACHE}/apps.json'
+    if not force and os.path.exists(index) and time.time() - os.path.getmtime(index) < 86400: return
+    inst = installation()
+    inst.update_appstream_full_sync('flathub', ARCH, None, None, None)
+    base = inst.get_remote_by_name('flathub', None).get_appstream_dir(ARCH).get_path()
+    popular = {h['app_id']: h.get('installs_last_month') or 0 for h in hits('popular', 12)}
+    trending = {h['app_id']: n for n, h in enumerate(hits('trending'))}
+    new = {h['app_id']: n for n, h in enumerate(hits('recently-added'))}
+    new_dir = f'{CACHE}/d.new'
+    shutil.rmtree(new_dir, ignore_errors=True); os.makedirs(new_dir)
+    apps = []
+    for c in ET.parse(gzip.open(f'{base}/appstream.xml.gz')).getroot():
+        ref = c.findtext('bundle') or ''
+        if c.get('type') not in ('desktop', 'desktop-application') or not ref.startswith('app/'): continue
+        i = ref.split('/')[1]
+        icon = next((p for s in ('128x128', '64x64') for e in c.findall('icon') if e.get('type') == 'cached'
+                     and os.path.exists(p := f'{base}/icons/{s}/{e.text}')), '')
+        cats = [x.text for x in c.iter('category')]
+        shots = []
+        for s in c.iter('screenshot'):
+            im = [x for x in s.findall('image') if x.get('type') == 'thumbnail' and (x.get('width') or '').isdigit()]
+            if im:
+                b = min(im, key=lambda x: abs(int(x.get('width')) - 640))
+                shots.append(dict(src=b.text, w=int(b.get('width')), h=int(b.get('height'))))
+        rel = c.find('releases/release')
+        a = dict(id=i, ref=ref, desk=(c.findtext('launchable') or i).removesuffix('.desktop'), name=word(c, 'name') or i, sum=word(c, 'summary'),
+                 cats=cats, icon=icon, fit=fits(c), rank=popular.get(i, 0))
+        if i in trending: a['hot'] = trending[i]
+        if i in new: a['new'] = new[i]
+        if shots: a['shot'] = shots[0]
+        apps.append(a)
+        with open(f'{new_dir}/{i}.json', 'w') as f:
+            json.dump(dict(id=i, dev=word(c, 'developer/name') or word(c, 'developer_name'), desc=plain(next((d for d in c.findall('description') if LANG not in d.attrib), None)), shots=shots,
+                           license=c.findtext('project_license') or '', version=rel.get('version', '') if rel is not None else '',
+                           date=int(rel.get('timestamp') or 0) if rel is not None else 0, web=next((u.text for u in c.findall('url') if u.get('type') == 'homepage'), '')), f, ensure_ascii=False)
+    apps.sort(key=lambda a: (-a['rank'], a['name'].lower()))
+    shutil.rmtree(f'{CACHE}/d', ignore_errors=True); os.rename(new_dir, f'{CACHE}/d')
+    with open(index + '.new', 'w') as f: json.dump(apps, f, ensure_ascii=False, separators=(',', ':'))
+    os.replace(index + '.new', index)
+    say(apps=len(apps), fit=sum(a['fit'] for a in apps), ranked=sum(a['rank'] > 0 for a in apps), icons=sum(a['icon'] != '' for a in apps))
+
+
+def listing():
+    refs = installation().list_installed_refs(None)
+    say(apps={r.get_name(): dict(ref=r.format_ref(), size=r.get_installed_size(), version=r.get_appdata_version() or '') for r in refs if r.get_kind() == Flatpak.RefKind.APP},
+        runtimes=[f'{r.get_name()}/{r.get_branch()}' for r in refs if r.get_kind() == Flatpak.RefKind.RUNTIME])
+
+
+def run(add):
+    """One transaction. The percentage counts the downloads of all its parts together."""
+    t = Flatpak.Transaction.new_for_installation(inst := installation(), None)
+    st = dict(total=0, done=0, top=0)
+
+    def ready(t):
+        st['total'] = sum(o.get_download_size() for o in t.get_operations())
+        say(total=st['total'])
+        return True
+
+    def started(t, op, prog):
+        size = op.get_download_size()
+        def changed(p):
+            v = (st['done'] + size * p.get_progress() / 100) / st['total'] * 100 if st['total'] else p.get_progress()
+            st['top'] = max(st['top'], v)
+            say(p=round(st['top'], 1))
+        prog.set_update_frequency(250)
+        prog.connect('changed', changed)
+
+    def finished(t, op, commit, result): st['done'] += op.get_download_size()
+
+    t.connect('ready', ready)
+    t.connect('new-operation', started)
+    t.connect('operation-done', finished)
+    t.connect('choose-remote-for-ref', lambda t, a, b, remotes: 0)
+    t.connect('operation-error', lambda t, op, err, details: bool(details & Flatpak.TransactionErrorDetails.NON_FATAL))
+    try:
+        add(t, inst)
+        t.run(None)
+    except GLib.Error as e:
+        if e.matches(Flatpak.Error.quark(), Flatpak.Error.ALREADY_INSTALLED): pass
+        else: say(error=e.message); sys.exit(1)
+    say(done=True)
+
+
+def updates(inst): return inst.list_installed_refs_for_update(None)
+
+
+def main(what, *arg):
+    if what == 'catalog': catalog('force' in arg)
+    elif what == 'list': listing()
+    elif what == 'updates': say(updates=[r.get_name() for r in updates(installation()) if r.get_kind() == Flatpak.RefKind.APP])
+    elif what == 'install': run(lambda t, i: t.add_install('flathub', arg[0], None))
+    elif what == 'remove':
+        run(lambda t, i: t.add_uninstall(arg[0]))
+        shutil.rmtree(os.path.expanduser('~/.var/app/' + arg[0].split('/')[1]), ignore_errors=True)
+    elif what == 'update':
+        run(lambda t, i: [t.add_update(r.format_ref(), None, None) for r in updates(i)])
+        subprocess.run(['flatpak', 'uninstall', '--user', '--unused', '-y'], stdout=subprocess.DEVNULL)
+    else: sys.exit(__doc__)
+
+
+try: main(*sys.argv[1:] or [''])
+except GLib.Error as e: say(error=e.message); sys.exit(1)

@@ -1,0 +1,6 @@
+#!/bin/sh
+# phone-keyboard [show|hide]: on-screen keyboard, without a word it switches.
+O="sm.puri.OSK0 /sm/puri/OSK0 sm.puri.OSK0"
+case "$1" in show) v=true;; hide) v=false;; *)
+case "$(busctl --user get-property $O Visible)" in *true) v=false;; *) v=true;; esac;; esac
+busctl --user call $O SetVisible b $v

@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=App Store
+GenericName=Get apps and games, updates
+Icon=deepin-app-store
+Exec=qs -c phone ipc call phone store ""

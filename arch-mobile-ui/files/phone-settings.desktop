@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+GenericName=Wi-Fi, display, sound, battery, wallpaper, style, colours, lock
+Icon=preferences-system
+Exec=qs -c phone ipc call phone settings

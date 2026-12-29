@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Messages
+GenericName=Text messages, SMS, chat
+Icon=phone-messages
+Exec=phone-messages %u
+StartupWMClass=phone-messages
+Categories=Network;InstantMessaging;
+MimeType=x-scheme-handler/sms;x-scheme-handler/smsto;

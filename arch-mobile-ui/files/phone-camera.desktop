@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Camera
+GenericName=Photo, video, macro, selfie, flash
+Icon=phone-camera
+Exec=phone-camera
+StartupWMClass=phone-camera
+Categories=AudioVideo;Video;Graphics;Photography;

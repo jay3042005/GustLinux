@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Gallery
+GenericName=Photos, pictures, videos, albums, player
+Icon=phone-gallery
+Exec=phone-gallery %f
+StartupWMClass=phone-gallery
+Categories=Graphics;Viewer;AudioVideo;Video;Player;
+MimeType=image/jpeg;image/png;image/gif;image/webp;image/bmp;image/svg+xml;image/heic;image/heif;image/avif;image/jxl;image/tiff;image/jp2;image/vnd.microsoft.icon;video/mp4;video/x-m4v;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/vnd.avi;video/3gpp;video/3gpp2;video/mp2t;video/mpeg;video/ogg;video/x-ms-wmv;video/x-flv;

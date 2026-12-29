@@ -1,0 +1,4 @@
+Material Symbols Lite and Material Symbols Rounded: Copyright 2026 Google LLC. All Rights Reserved.
+Based on Google Material Symbols (https://github.com/google/material-design-icons), Apache License 2.0.
+Font files supplied by https://github.com/pctrade/end4-pC. See Apache-2.0.txt.
+For handwriting fonts see handwriting/LICENSES.txt.

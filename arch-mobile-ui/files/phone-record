@@ -1,0 +1,19 @@
+#!/bin/sh
+# Screen recording, used by Rec.qml: phone-record start FILE none|app|mic   (ends on SIGINT)
+#                                    phone-record saved FILE
+f=$2
+case $1 in
+start)
+	mkdir -p "${f%/*}"
+	case $3 in app) a=@DEFAULT_MONITOR@;; mic) a=@DEFAULT_SOURCE@;; *) a=;; esac
+	# The sound comes first: the pictures wait until it is open.
+	if [ "$a" ]; then set -- -analyzeduration 0 -probesize 32 -f pulse -fragment_size 4096 -i $a; else set --; fi
+	exec nice -n 5 phone-capture 30 ffmpeg -v error -y "$@" -analyzeduration 0 -probesize 32 -f rawvideo -pix_fmt yuv420p -color_range tv -colorspace bt709 \
+		-color_primaries bt709 -color_trc bt709 -video_size %s -framerate 30 -i - -c:v libx264 -preset ultrafast -crf 23 -c:a aac -b:a 128k -movflags +faststart "$f";;
+saved)
+	t=${XDG_RUNTIME_DIR:-/tmp}/recording-$(date +%s).jpg
+	ffmpeg -v error -y -i "$f" -frames:v 1 -vf "crop=iw:iw,scale=160:-1" "$t" </dev/null
+	# Waits for a tap; without one the notification stays in the notification center.
+	[ "$(notify-send -i "$t" -A default=Open "Screen recording saved" "Tap to watch it. It is in Videos, Screen Recordings.")" != default ] || xdg-open "$f"
+	rm -f "$t";;
+esac

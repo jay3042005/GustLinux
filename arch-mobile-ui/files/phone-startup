@@ -1,0 +1,105 @@
+#!/usr/bin/python3 -I
+# Programs that start with the phone, for Settings > Startup Apps.
+#   phone-startup list                    what there is, as JSON (needs no rights)
+#   phone-startup on <service>            starts with the phone, and now
+#   phone-startup off <service> [stop]    does not start with the phone any more; stop: ends it now too
+# The last two run as root through sudo without a password, so they only take services from the list.
+import json, os, re, subprocess, sys
+
+HOMEDROID, DNS = "homedroid.service", "homedroid-mod-adguard.service"
+KEPT = "/var/lib/phone-startup.json"  # switched off here: they stay in the list
+# Without these the phone does not work, charge safely or go online.
+SYSTEM = re.compile(r"(systemd-|dbus|getty|serial-getty|console-getty|autovt|gust-|phone-|charge-guard|wifi-guard|NetworkManager|wpa_|bluetooth|polkit|rtkit|udisks|upower|user@)")
+KNOWN = {
+    HOMEDROID: dict(name="Homedroid", icon="dns", tone="#12a5a5",
+                    warn="Your home server and its apps, like Immich, stay off until you start them in HomeLinux. Home DNS goes on."),
+    DNS: dict(name="Home DNS (AdGuard)", icon="shield", tone="#30b050", now=True,
+              warn="All devices at home ask this phone for websites. While this is off, they cannot open any."),
+    "sshd.service": dict(name="Remote Access (SSH)", icon="terminal", tone="#5e5ce6",
+                         warn="Your laptop cannot reach the phone any more: no desktop on the laptop, no updates and repairs from it."),
+    "phone-modem.service": dict(name="Mobile Network (SIM)", icon="sim_card", tone="#ff9500",
+                                warn="The SIM card does not work while this is off."),
+    "tor.service": dict(name="Tor", icon="vpn_lock", tone="#7d4698", warn=""),
+}
+
+
+def ctl(*a):
+    return subprocess.run(["systemctl", *a], capture_output=True, text=True)
+
+
+def kept():
+    try:
+        with open(KEPT) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def units():
+    files = {x["unit_file"]: x["state"] for x in json.loads(ctl("list-unit-files", "--type=service", "--output=json").stdout)}
+    own = [u for u, s in files.items() if s == "enabled" and "@" not in u and not SYSTEM.match(u)]
+    return {u: files[u] == "enabled" for u in dict.fromkeys([*KNOWN, *own, *kept()]) if u in files}
+
+
+def show(pattern):
+    out = ctl("show", "-p", "Id,Description,ActiveState,MemoryCurrent,Job", *pattern).stdout
+    return [dict(x.split("=", 1) for x in b.splitlines() if "=" in x) for b in out.split("\n\n") if b.strip()]
+
+
+def listing():
+    on = units()
+    info = {p["Id"]: p for p in show([*on, "homedroid*.service"])}
+
+    def memory(u):
+        same = [i for i in info if i.startswith("homedroid") and i != DNS] if u == HOMEDROID else [u]
+        return sum(int(m) for m in (info[i].get("MemoryCurrent", "") for i in same if i in info) if m.isdigit())
+    out = []
+    for u, enabled in on.items():
+        p, k = info.get(u, {}), KNOWN.get(u, {})
+        state = p.get("ActiveState", "inactive")
+        if state == "active" and p.get("Job", "0") not in ("", "0"):
+            state = "deactivating"  # it says active until all its parts have ended
+        out.append({"unit": u, "name": k.get("name") or p.get("Description") or u.removesuffix(".service"), "icon": k.get("icon", "settings_applications"),
+                    "tone": k.get("tone", "#8e8e93"), "warn": k.get("warn", "This program does not start with the phone any more."), "now": k.get("now", False),
+                    "on": enabled, "state": state, "memory": memory(u) if state == "active" else 0})
+    return out
+
+
+def dns(on):
+    """phone-server does this one, it tells Homedroid as well."""
+    r = subprocess.run(["/usr/local/bin/phone-server"], input=json.dumps({"do": "dns", "id": "on" if on else "off"}) + "\n", capture_output=True, text=True)
+    for line in r.stdout.splitlines():
+        o = json.loads(line)
+        if o["t"] == "error":
+            sys.exit(o["text"])
+
+
+def check(r):
+    if r.returncode:
+        sys.exit(r.stderr.strip() or "systemctl failed")
+
+
+def switch(u, on, stop):
+    if u not in units():
+        sys.exit("Not in the list")
+    if u == DNS:
+        return dns(on)
+    check(ctl("enable" if on else "disable", u))
+    if u not in KNOWN and u not in kept():
+        with open(KEPT, "w") as f:
+            json.dump([*kept(), u], f)
+    if on:
+        check(ctl("start", "--no-block", u))
+    elif stop:
+        check(ctl("stop", "--no-block", u, *(["homedroid.slice"] if u == HOMEDROID else [])))
+
+
+a = sys.argv[1:]
+if a == ["list"]:
+    print(json.dumps(listing()))
+elif len(a) == 2 and a[0] in ("on", "off") or len(a) == 3 and a[0] == "off" and a[2] == "stop":
+    if os.geteuid():
+        sys.exit("Needs root")
+    switch(a[1], a[0] == "on", len(a) == 3)
+else:
+    sys.exit("phone-startup list | on <service> | off <service> [stop]")

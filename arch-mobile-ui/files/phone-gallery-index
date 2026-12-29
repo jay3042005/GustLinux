@@ -1,0 +1,157 @@
+#!/usr/bin/python3
+# The files of the Gallery app, one JSON object per line on stdout.
+#   phone-gallery-index            pictures and videos of the user, again after every change, then their small pictures
+#   phone-gallery-index near FILE  the same for the folder of one file, without small pictures
+#   phone-gallery-index show FILE  a copy that Qt can draw, for kinds it cannot read (HEIC, AVIF, WebP, TIFF ...)
+import ctypes, hashlib, json, os, signal, subprocess, sys, threading
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ctypes.CDLL(None).prctl(1, signal.SIGTERM)  # ends together with the app
+HOME = Path.home()
+CACHE = HOME / '.cache/phone-gallery'
+CACHE.mkdir(parents=True, exist_ok=True)
+FOLDERS = [HOME / d for d in ('Pictures', 'Videos', 'DCIM', 'Downloads')]
+FLAT = {str(HOME / 'Downloads')}  # folders in there are unpacked programs and games, not albums
+PLAIN = set('jpg jpeg jpe jfif png gif bmp svg ico'.split())
+OTHER = set('webp heic heif avif jxl tif tiff jp2'.split())
+VIDEO = set('mp4 m4v mkv webm mov avi 3gp 3g2 ts mts mpg mpeg ogv wmv flv'.split())
+lock = threading.Lock()
+
+
+def say(**o):
+    with lock:
+        print(json.dumps(o), flush=True)
+
+
+def item(path, st):
+    ext = path.rsplit('.', 1)[-1].lower()
+    if ext not in PLAIN and ext not in OTHER and ext not in VIDEO:
+        return None
+    key = hashlib.md5(f'{path}\0{st.st_mtime_ns}\0{st.st_size}'.encode()).hexdigest()
+    o = dict(p=path, t=int(st.st_mtime), s=st.st_size, v=ext in VIDEO, o=ext in OTHER, k=key, d=0, r=False)
+    try:
+        o['d'] = float((CACHE / f'{key}.txt').read_text())
+        o['r'] = (CACHE / f'{key}.jpg').exists()
+    except (OSError, ValueError):
+        pass
+    return o
+
+
+def scan(folders, deep=True):
+    out, dirs = [], []
+    todo = [str(f) for f in folders]
+    while todo:
+        d = todo.pop()
+        try:
+            entries = list(os.scandir(d))
+        except OSError:
+            continue
+        dirs.append(d)
+        for e in entries:
+            if e.name.startswith('.'):
+                continue
+            try:
+                if e.is_dir(follow_symlinks=False):
+                    if deep and d not in FLAT:
+                        todo.append(e.path)
+                elif e.is_file() and (i := item(e.path, e.stat())) and i['s']:
+                    out.append(i)
+            except OSError:
+                pass
+    out.sort(key=lambda i: (-i['t'], i['p']))
+    return out, dirs
+
+
+def run(*cmd, **kw):
+    return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60, **kw).stdout
+
+
+def magick(path, out, *how):
+    # From stdin: ImageMagick reads some file names as orders.
+    tmp = f'{out}.part'
+    with open(path, 'rb') as f:
+        run('nice', 'magick', *how[:2], '-[0]', '-auto-orient', *how[2:], f'jpg:{tmp}', stdin=f)
+    if os.path.exists(tmp) and os.path.getsize(tmp):
+        os.replace(tmp, out)
+
+
+def small(i):
+    """The square picture for the grid. A file that cannot be read gets an entry too, so it is tried only once."""
+    out, d = str(CACHE / (i['k'] + '.jpg')), 0.0
+    try:
+        if i['v']:
+            try:
+                d = float(run('ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', 'file:' + i['p']))
+            except ValueError:
+                pass
+            run('nice', 'ffmpeg', '-v', 'error', '-y', '-ss', f'{min(1, d / 3):.2f}', '-i', 'file:' + i['p'], '-frames:v', '1',
+                '-vf', 'scale=360:360:force_original_aspect_ratio=increase,crop=360:360', '-q:v', '4', out, stdin=subprocess.DEVNULL)
+        else:
+            magick(i['p'], out, '-define', 'jpeg:size=720x720', '-background', 'white', '-flatten', '-thumbnail', '360x360^', '-gravity', 'center', '-extent', '360x360', '-quality', '84')
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        (CACHE / (i['k'] + '.txt')).write_text(str(d))
+    except OSError:
+        return
+    say(made=i['k'], d=d, r=os.path.exists(out))
+
+
+def library():
+    from gi.repository import Gio, GLib
+    pool, asked, monitors, wait = ThreadPoolExecutor(3), set(), {}, [0]
+
+    def look():
+        wait[0] = 0
+        items, dirs = scan([f for f in FOLDERS if f.is_dir()])
+        say(items=items)
+        for d in set(monitors) - set(dirs):
+            monitors.pop(d).cancel()
+        for d in dirs:
+            if d not in monitors:
+                m = monitors[d] = Gio.File.new_for_path(d).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+                m.connect('changed', changed)
+        for i in items:
+            if i['k'] not in asked and not (CACHE / (i['k'] + '.txt')).exists():
+                asked.add(i['k'])
+                pool.submit(small, i)
+        return False
+
+    def changed(*_):
+        if wait[0]:
+            GLib.source_remove(wait[0])
+        wait[0] = GLib.timeout_add(700, look)
+
+    look()
+    # Small pictures of files that are gone
+    keep = {i['k'] for i in scan([f for f in FOLDERS if f.is_dir()])[0]}
+    for f in CACHE.iterdir():
+        if not f.name.startswith('show-') and f.name.split('.')[0] not in keep:
+            f.unlink(missing_ok=True)
+    GLib.MainLoop().run()
+
+
+def show(path):
+    st = os.stat(path)
+    out = CACHE / f"show-{hashlib.md5(f'{path}{st.st_mtime_ns}'.encode()).hexdigest()}.jpg"
+    if not out.exists():
+        # Only the last few are kept.
+        for f in sorted(CACHE.glob('show-*'), key=lambda f: f.stat().st_mtime)[:-20]:
+            f.unlink(missing_ok=True)
+        magick(path, str(out), '-background', 'white', '-flatten', '-resize', '3000x3000>', '-quality', '90')
+    say(show=str(out) if out.exists() else '')
+
+
+match sys.argv[1:]:
+    case []:
+        library()
+    case ['near', path]:
+        items, _ = scan([os.path.dirname(path)], deep=False)
+        if not any(i['p'] == path for i in items):
+            # Opened by its content although the name does not say what it is
+            st, kind = os.stat(path), run('file', '-b', '--mime-type', path).decode().strip()
+            items.insert(0, dict(p=path, t=int(st.st_mtime), s=st.st_size, v=kind.startswith('video/'), o=not kind.startswith('video/'), k='', d=0, r=False))
+        say(items=items)
+    case ['show', path]:
+        show(path)
