@@ -38,6 +38,7 @@ Column {
             font { family: Appearance.font.family.main; pixelSize: Appearance.font.pixelSize.normal }
             inputMethodHints: Qt.ImhHiddenText | Qt.ImhSensitiveData | Qt.ImhNoPredictiveText
             clip: true
+            TapHandler { gesturePolicy: TapHandler.DragThreshold; onTapped: Ui.keyboard("show") }
             onActiveFocusChanged: if (activeFocus) Ui.keyboard("show")
             onAccepted: if (text && !ask.running) { focus = false; Ui.keyboard("hide"); root.fault = ""; ask.stdinEnabled = true; ask.running = true; }
             StyledText { anchors.verticalCenter: parent.verticalCenter; visible: !word.text; text: "Password of the phone"; color: Appearance.colors.colSubtext }

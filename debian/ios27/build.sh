@@ -9,7 +9,7 @@ i() { install -D "$@"; }
 i -m755 -t $R/usr/bin $D/{phone-shell,phone-apps,gust-ui}
 i -m755 -t $R/usr/libexec/gust-ios27 $D/{session,first-config}
 i -m755 -t $R/usr/bin out/phone-capture
-i -m644 -t $R/usr/lib/udev/rules.d $D/90-gust-backlight.rules
+i -m644 -t $R/usr/lib/udev/rules.d $D/{70-gust-touch,90-gust-backlight}.rules
 i -m644 -t $R/usr/lib/systemd/system debian/files/phone-usb.service
 sed -i 's#/usr/local/bin/#/usr/bin/#' $R/usr/lib/systemd/system/phone-usb.service
 mkdir $R/usr/lib/systemd/system/multi-user.target.wants; ln -s ../phone-usb.service $R/usr/lib/systemd/system/multi-user.target.wants/
@@ -41,7 +41,7 @@ mkdir $R/DEBIAN
 (cd $R; find etc -type f -printf '/%p\n' | grep -v '^/etc/xdg/quickshell' > DEBIAN/conffiles)
 cat > $R/DEBIAN/control <<S
 Package: gust-ios27
-Version: 1.2.0
+Version: 1.2.1
 Architecture: arm64
 Maintainer: poco <poco@localhost>
 Section: x11

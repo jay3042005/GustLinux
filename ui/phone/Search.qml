@@ -41,6 +41,7 @@ Item {
                 selectionColor: Appearance.colors.colPrimary
                 font { family: Appearance.font.family.main; pixelSize: Appearance.font.pixelSize.normal }
                 clip: true
+                TapHandler { gesturePolicy: TapHandler.DragThreshold; onTapped: Ui.keyboard("show") }
                 onAccepted: if (root.term && root.found.length) Ui.launch(root.found[0])
                 StyledText { anchors.verticalCenter: parent.verticalCenter; visible: !search.text; text: "Search"; color: field.ink; opacity: 0.6; font.pixelSize: Appearance.font.pixelSize.normal }
             }

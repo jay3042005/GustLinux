@@ -10,12 +10,16 @@ import qs.modules.common.widgets
 Item {
     id: root
     required property LockContext context
+    property bool active: true      // there are two, see Lock.qml
     property bool entry: false      // password box shown
     property real pull: 0           // how far the finger has gone up
     readonly property real away: entry || Power.menu ? 1 : Math.min(1, pull / 260)
+    function write() { passwordBox.forceActiveFocus(); Ui.keyboard("show"); }
     function open() { if (Config.options.phone.askPassword) entry = true; else Power.unlock(); }
-    onEntryChanged: { Ui.keyboard(entry ? "show" : "hide"); if (entry) passwordBox.forceActiveFocus(); else context.clearText(); }
+    onEntryChanged: if (entry) write(); else { Ui.keyboard("hide"); context.clearText(); }
     Behavior on pull { enabled: !swipe.pressed; NumberAnimation { duration: 260; easing.type: Easing.OutCubic } }
+    // It also opens by itself when the phone locks while something was being typed.
+    Connections { target: Ui; function onKeyboardUpChanged() { if (root.active && Ui.keyboardUp && Power.locked && !root.entry) Ui.keyboard("hide"); } }
     Connections { target: Power; function onOnChanged() { root.entry = false; root.pull = 0; } function onMenuChanged() { root.entry = false; } function onAsked() { if (root.visible) root.open(); } }
 
     Image { anchors.fill: parent; source: "file://" + Config.options.background.wallpaperPath; sourceSize: Qt.size(720, 1600); fillMode: Image.PreserveAspectCrop }
@@ -33,7 +37,8 @@ Item {
         onPositionChanged: e => root.pull = Math.max(0, from - e.y)
         onReleased: {
             if (root.pull > 90 && !root.entry && !Power.menu) root.open();
-            else if (root.pull < 10) { root.entry = false; Power.menu = false; }
+            else if (root.entry) { if (mouseY - from > 90) root.entry = false; else root.write(); }   // down goes back, a tap brings the keyboard
+            else if (root.pull < 10) Power.menu = false;
             root.pull = 0;
         }
         onCanceled: root.pull = 0
@@ -99,8 +104,10 @@ Item {
                 NumberAnimation { target: shake; property: "x"; to: 0; duration: 45 }
             }
             Connections { target: GlobalStates; function onScreenUnlockFailedChanged() { if (GlobalStates.screenUnlockFailed) no.restart(); } }
+            MouseArea { anchors.fill: parent; onClicked: root.write() }
             TextInput {
                 id: passwordBox
+                TapHandler { gesturePolicy: TapHandler.DragThreshold; onTapped: root.write() }
                 anchors { fill: parent; leftMargin: 52; rightMargin: 52 }
                 horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
                 clip: true

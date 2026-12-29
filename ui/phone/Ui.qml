@@ -21,6 +21,7 @@ Singleton {
     // How far a finger goes from closed to open: the notifications come down like a curtain.
     readonly property int reach: panel === "notifs" ? 760 : 340
     property string page: ""       // page inside the control center: "", wifi, power
+    property string wifiAsk: ""    // the network whose password is asked for
     property real drawer: 0        // the search page
     property var zoom: null        // Zoom.qml, the opening and closing of apps
     signal firstPage()

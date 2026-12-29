@@ -149,6 +149,7 @@ FloatingWindow {
                         inputMethodHints: Qt.ImhNoPredictiveText
                         clip: true
                         onTextChanged: slow.restart()
+                        TapHandler { gesturePolicy: TapHandler.DragThreshold; onTapped: Ui.keyboard("show") }
                         onActiveFocusChanged: if (activeFocus) Ui.keyboard("show")
                         onAccepted: { focus = false; Ui.keyboard("hide"); }
                         Timer { id: slow; interval: 150; onTriggered: win.term = ask.text }

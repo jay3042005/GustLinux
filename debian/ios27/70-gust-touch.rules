@@ -1,0 +1,2 @@
+# phone-desk sees from it that the phone is used while the desktop runs on a laptop.
+ACTION!="remove", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="spi0.0", TAG+="uaccess"

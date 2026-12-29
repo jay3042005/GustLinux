@@ -17,6 +17,7 @@ ShellRoot {
     KeyboardHide {}
     Panels {}
     Popup {}
+    WifiAsk {}
     Volume {}
     Charging {}
     Lock {}

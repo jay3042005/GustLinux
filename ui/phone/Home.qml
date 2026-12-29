@@ -16,7 +16,11 @@ PanelWindow {
     exclusionMode: ExclusionMode.Ignore
     WlrLayershell.layer: WlrLayer.Bottom
     WlrLayershell.namespace: "phone-home"
-    WlrLayershell.keyboardFocus: Ui.drawer > 0 ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
+    // Exclusive takes the keyboard for Search, but would then keep every touch from the on-screen keyboard.
+    WlrLayershell.keyboardFocus: Ui.drawer <= 0 ? WlrKeyboardFocus.None : taking.running ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.OnDemand
+    readonly property bool searching: Ui.drawer > 0
+    onSearchingChanged: if (searching) taking.restart()
+    Timer { id: taking; interval: 400 }
     color: "black"
     property var menuApp: null
     property bool sure: false

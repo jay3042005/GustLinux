@@ -93,6 +93,7 @@ FloatingWindow {
                             font { family: Appearance.font.family.main; pixelSize: Appearance.font.pixelSize.normal }
                             inputMethodHints: Qt.ImhNoPredictiveText
                             clip: true
+                            TapHandler { gesturePolicy: TapHandler.DragThreshold; onTapped: Ui.keyboard("show") }
                             onActiveFocusChanged: if (activeFocus) Ui.keyboard("show")
                             onAccepted: { focus = false; Ui.keyboard("hide"); }
                             StyledText { anchors.verticalCenter: parent.verticalCenter; visible: !ask.text; text: "Search"; color: Appearance.colors.colSubtext; font.pixelSize: Appearance.font.pixelSize.normal }

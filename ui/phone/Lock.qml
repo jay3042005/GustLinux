@@ -34,6 +34,6 @@ Scope {
         onTypingChanged: Desk.phoneTypes = typing
         WlrLayershell.keyboardFocus: typing ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
         color: "black"
-        LockFace { id: face; anchors.fill: parent; context: ctx }
+        LockFace { id: face; active: root.shade; anchors.fill: parent; context: ctx }
     }
 }
