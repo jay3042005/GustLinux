@@ -21,8 +21,9 @@ How to install
 It writes only the partitions userdata and boot_a. It never touches the
 bootloader, the modem's calibration or the partition table.
 
-Works: display, touch, Wi-Fi, Bluetooth, speaker, charging, brightness,
-rotation sensor. Does not work: phone calls, INCLUDING EMERGENCY CALLS,
+Works: display, touch, speaker, charging, brightness. Known problem: Wi-Fi,
+Bluetooth and mobile data can fail after a fresh install. The screen does not
+rotate yet. Does not work: phone calls, INCLUDING EMERGENCY CALLS,
 and the fingerprint reader.
 
 SSH is off until you switch it on:  sudo systemctl enable --now ssh

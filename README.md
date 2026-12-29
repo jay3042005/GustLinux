@@ -9,7 +9,7 @@ The goal is one phone-specific hardware layer that several distributions can sha
 > [!IMPORTANT]
 > **[Download the Debian 13 test release](https://github.com/jay3042005/GustLinux/releases/tag/debian-13-test1) · [Installation and recovery](FLASHING.md)**
 >
-> This is a test version for one phone model. It erases Android and all data. This exact image has not been started on a phone yet; an earlier build of it runs on the development phone.
+> This is a test version for one phone model. It erases Android and all data. It starts on the development phone, but **Wi-Fi, Bluetooth and mobile data did not work there after a fresh install**. The cause is being looked into.
 
 ## At a glance
 
@@ -63,7 +63,6 @@ Tested on one development phone. "Working" means used successfully on that phone
 | Speaker | 16-bit audio |
 | Battery and charging | Battery level, temperature monitoring, fast charging and a charge limit |
 | Buttons | Power and volume |
-| Motion sensor | Turns the screen |
 | Flashlight | On and off, no brightness levels |
 | USB | Serial console and network connection to a computer |
 
@@ -71,6 +70,7 @@ Tested on one development phone. "Working" means used successfully on that phone
 
 | Feature | Current state |
 |---|---|
+| Motion sensor | The driver is included, but the screen does not rotate yet |
 | Cameras | The drivers take pictures with all three, but they are not in the Debian image yet |
 | Mobile data | Works on one tested SIM, with automatic network selection. 4G-only mode does not register |
 | SMS | Implemented, but not yet confirmed with real messages in both directions |
