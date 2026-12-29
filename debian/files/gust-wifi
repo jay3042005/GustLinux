@@ -1,0 +1,17 @@
+#!/bin/sh
+# Loads the Wi-Fi driver. If the last try never finished (crash), it is skipped; delete the flag to try again.
+F=/var/lib/gust-wifi.trying
+[ -e $F ] && { echo "last try did not finish, Wi-Fi skipped; rm $F to retry"; exit 0; }
+# This phone's own calibration and address, from the factory partition; only read, copied once.
+N=/usr/lib/firmware/mt6768-WIFI
+if [ ! -s $N ]; then
+	d=$(mktemp -d)
+	mount -t ext4 -o ro,noload /dev/disk/by-partlabel/nvdata "$d" && {
+		install -m600 "$d/APCFG/APRDEB/WIFI" $N.new && sync && mv $N.new $N; umount "$d"; }
+	rmdir "$d"
+	[ -s $N ] || { echo "no Wi-Fi calibration in nvdata, Wi-Fi skipped"; exit 1; }
+fi
+touch $F; sync
+modprobe wlan_drv_gen4m_6768; r=$?
+modprobe gust_sleep		# after the driver, which switches the power domain on
+sleep 20; rm -f $F; sync; exit $r

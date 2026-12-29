@@ -1,0 +1,8 @@
+[Unit]
+Description=Wi-Fi driver of the POCO C65
+After=multi-user.target
+[Service]
+Type=exec
+ExecStart=/usr/local/bin/gust-wifi
+[Install]
+WantedBy=graphical.target

@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+if [ -e /etc/gust-setup.pending ]; then
+    export WLR_BACKENDS=drm,libinput
+    /usr/bin/phoc -C /etc/phosh/phoc.ini -E /usr/local/libexec/gust-welcome
+    [ ! -e /etc/gust-setup.pending ] || exit 1
+    unset WLR_BACKENDS
+fi
+# A new login name: phosh.service starts again and gust-rename does it first.
+[ ! -s /etc/gust-user.pending ] || exit 0
+# The iOS 27 session comes back here only while setup is pending.
+[ ! -x /usr/libexec/gust-ios27/session ] || exec /usr/libexec/gust-ios27/session
+exec /usr/bin/phosh-session

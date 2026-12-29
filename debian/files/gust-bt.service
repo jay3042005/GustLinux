@@ -1,0 +1,7 @@
+[Unit]
+Description=Bluetooth driver of the POCO C65
+After=gust-wifi.service
+[Service]
+ExecStart=/usr/local/bin/gust-bt
+[Install]
+WantedBy=graphical.target

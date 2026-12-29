@@ -1,0 +1,129 @@
+#!/usr/bin/python3 -I
+"""Run the local onboarding page as the unprivileged phone user, before the Phosh session."""
+import ctypes as c
+import grp
+import json
+from pathlib import Path
+import pwd
+import socket
+import subprocess
+import threading
+
+P, S, INT = c.c_void_p, c.c_char_p, c.c_int
+gtk = c.CDLL('libgtk-3.so.0')
+web = c.CDLL('libwebkit2gtk-4.1.so.0')
+
+
+def bind(lib, name, result, *args):
+    fn = getattr(lib, name)
+    fn.restype, fn.argtypes = result, args
+    return fn
+
+
+connect = bind(gtk, 'g_signal_connect_data', c.c_ulong, P, S, P, P, P, INT)
+idle = bind(gtk, 'g_idle_add', c.c_uint, P, P)
+quit_ui = bind(gtk, 'gtk_main_quit', None)
+evaluate = bind(web, 'webkit_web_view_evaluate_javascript', None, P, S, c.c_ssize_t, S, S, P, P, P)
+js_value = bind(web, 'webkit_javascript_result_get_js_value', P, P)
+js_string = bind(web, 'jsc_value_to_string', P, P)
+free = bind(gtk, 'g_free', None, P)
+policy_uri = bind(web, 'webkit_navigation_policy_decision_get_request', P, P)
+request_uri = bind(web, 'webkit_uri_request_get_uri', S, P)
+ignore = bind(web, 'webkit_policy_decision_ignore', None, P)
+working = False
+
+
+def save(payload):
+    data = json.loads(payload)
+    for key, value in [('color-scheme', 'prefer-dark' if data['dark'] else 'prefer-light'),
+                       ('clock-format', '24h' if data['clock24'] else '12h')]:
+        cmd = ['/usr/bin/gsettings', 'set', 'org.gnome.desktop.interface', key, value]
+        subprocess.run(cmd, check=True, timeout=6)
+        actual = subprocess.check_output([cmd[0], 'get', cmd[2], key], timeout=6)
+        if actual.decode().strip() != repr(value):
+            raise ValueError
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as channel:
+        channel.settimeout(32)
+        channel.connect('/run/gust-setup.sock')
+        channel.sendall(payload)
+        channel.shutdown(socket.SHUT_WR)
+        if channel.makefile('rb').readline(16) != b'OK\n':
+            raise ValueError
+
+
+@c.CFUNCTYPE(INT, P)
+def done(success):
+    global working
+    if success or not Path('/etc/gust-setup.pending').exists():
+        quit_ui()
+    else:
+        working = False
+        evaluate(view, b'window.setupFailed()', -1, None, None, None, None, None)
+    return 0
+
+
+def commit(payload):
+    try:
+        save(payload)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        idle(done, None)
+    else:
+        idle(done, 1)
+
+
+@c.CFUNCTYPE(None, P, P, P)
+def submitted(manager, result, _):
+    global working
+    if working:
+        return
+    pointer = js_string(js_value(result))
+    if not pointer:
+        return
+    payload = c.string_at(pointer)
+    free(pointer)
+    if len(payload) > 1024:
+        done(None)
+        return
+    working = True
+    threading.Thread(target=commit, args=(payload,)).start()
+
+
+@c.CFUNCTYPE(INT, P, P, INT, P)
+def local_only(widget, decision, kind, _):
+    # The embedded document has no base URL and may not navigate to another origin.
+    if kind == 1 or (kind == 0 and request_uri(policy_uri(decision)) != b'about:blank'):
+        ignore(decision)
+        return 1
+    return 0
+
+
+@c.CFUNCTYPE(INT, P, P, P, P, P)
+def block_menu(*_):
+    return 1
+
+
+@c.CFUNCTYPE(INT, P, P, P)
+def block_close(*_):
+    return 1
+
+
+if __name__ == '__main__':
+    bind(gtk, 'gtk_init', None, P, P)(None, None)
+    window = bind(gtk, 'gtk_window_new', P, INT)(0)
+    context = bind(web, 'webkit_web_context_new_ephemeral', P)()
+    view = bind(web, 'webkit_web_view_new_with_context', P, P)(context)
+    manager = bind(web, 'webkit_web_view_get_user_content_manager', P, P)(view)
+    connect(manager, b'script-message-received::setup', submitted, None, None, 0)
+    if not bind(web, 'webkit_user_content_manager_register_script_message_handler', INT, P, S)(manager, b'setup'):
+        raise SystemExit('First-boot bridge unavailable')
+    connect(view, b'decide-policy', local_only, None, None, 0)
+    connect(view, b'context-menu', block_menu, None, None, 0)
+    connect(window, b'delete-event', block_close, None, None, 0)
+    bind(gtk, 'gtk_container_add', None, P, P)(window, view)
+    bind(gtk, 'gtk_window_fullscreen', None, P)(window)
+    bind(gtk, 'gtk_widget_show_all', None, P)(window)
+    html = Path('/usr/local/share/gust/welcome.html').read_bytes()
+    taken = {u.pw_name for u in pwd.getpwall() if u.pw_uid != 1000} | {g.gr_name for g in grp.getgrall() if g.gr_gid != 1000}
+    html = html.replace(b'const TAKEN = [];', b'const TAKEN = ' + json.dumps(sorted(taken)).encode() + b';', 1)
+    bind(web, 'webkit_web_view_load_html', None, P, S, S)(view, html, None)
+    bind(gtk, 'gtk_main', None)()

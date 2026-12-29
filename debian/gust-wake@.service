@@ -1,0 +1,16 @@
+[Unit]
+Description=POCO Phosh wake fallback on %I
+BindsTo=dev-input-%i.device
+After=dev-input-%i.device
+
+[Service]
+User=1000
+Environment=XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+StandardInput=file:/dev/input/%I
+ExecStart=/usr/local/libexec/gust-wake
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+Restart=on-failure
+RestartSec=3

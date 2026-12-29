@@ -1,0 +1,8 @@
+#!/bin/sh
+# gust-ui ios27|phosh: which interface starts. Needs a restart of the phone.
+case $1 in
+	ios27) rm -f ~/.config/gust-ui-phosh ;;
+	phosh) mkdir -p ~/.config; touch ~/.config/gust-ui-phosh ;;
+	*) echo "gust-ui ios27|phosh"; exit 2 ;;
+esac
+echo "Restart the phone to use it."

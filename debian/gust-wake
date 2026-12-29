@@ -1,0 +1,45 @@
+#!/usr/bin/python3 -I
+"""Recover missed Phosh wakes without consuming key events or unlocking the phone."""
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import time
+
+EVENT = struct.Struct('@llHHi')
+PANEL = Path('/sys/class/drm/card0-DSI-1/dpms')
+
+
+def blank():
+    return PANEL.read_text().strip() == 'Off'
+
+
+def wake():
+    if subprocess.run(['systemctl', '--user', 'is-active', '--quiet',
+                       'mobi.phosh.Shell.service']).returncode:
+        return
+    result = subprocess.run(['busctl', '--user', '--auto-start=no', '--timeout=3',
+                             'call', 'org.gnome.ScreenSaver', '/org/gnome/ScreenSaver',
+                             'org.gnome.ScreenSaver', 'SetActive', 'b', 'false'])
+    if result.returncode == 0:
+        print('Requested Phosh wake after missed power press', flush=True)
+
+
+def monitor(stream):
+    was_blank = False
+    while data := stream.read(EVENT.size):
+        _, _, kind, code, value = EVENT.unpack(data)
+        if (kind, code) != (1, 116):  # EV_KEY, KEY_POWER
+            continue
+        if value == 1:
+            was_blank = blank()
+        elif value == 0 and was_blank:
+            was_blank = False
+            # Let Phosh finish its normal release handling before intervening.
+            time.sleep(0.25)
+            if blank():
+                wake()
+
+
+if __name__ == '__main__':
+    monitor(sys.stdin.buffer)

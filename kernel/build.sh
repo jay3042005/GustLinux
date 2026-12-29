@@ -52,7 +52,7 @@ for dir in modules modem camera hid connsys; do
     find "$b/$dir" -type f -name '*.ko' -exec install -m644 -t "$mod/extra" {} +
 done
 find "$mod" -name '*.ko' -exec "${CROSS_COMPILE}strip" --strip-debug {} +
-for d in gust-extra.dtso camera/gust-camera.dtso modem/gust-modem.dtso; do
+for d in gust-extra.dtso gust-sensors.dtso camera/gust-camera.dtso modem/gust-modem.dtso; do
     cpp -nostdinc -undef -x assembler-with-cpp -I "$linux/include" "$d" |
         "$out/scripts/dtc/dtc" -q -@ -I dts -O dtb -o "$pkg/lib/firmware/$(basename "$d" .dtso).dtbo" -
 done

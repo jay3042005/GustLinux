@@ -1,9 +1,0 @@
-#!/bin/sh
-# end4-pC on the laptop's screen (see desk/end4.patch). phone-desk starts and ends it.
-C=$HOME/.config
-mkdir -p $C/illogical-impulse $C/matugen/templates
-[ -f $C/illogical-impulse/config.json ] || cp /usr/local/share/phone-desk/config.json $C/illogical-impulse/
-[ -f $C/matugen/config.toml ] || { cp /usr/local/share/phone-desk/matugen.toml $C/matugen/config.toml; cp /usr/local/share/phone-desk/colors.json $C/matugen/templates/; }
-[ -f $HOME/.local/state/quickshell/user/generated/colors.json ] || (cd /usr/local/share/phone-desk/end4 && bash scripts/colors/switchwall.sh --noswitch)
-export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/usr/local/share:/usr/share" XDG_CURRENT_DESKTOP=Hyprland
-exec qs -p /usr/local/share/phone-desk/end4 --log-times

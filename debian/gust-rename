@@ -1,0 +1,21 @@
+#!/bin/sh
+# Gives the account 1000 the login name from /etc/gust-user.pending. Runs as root before the session starts,
+# because Linux does not rename an account that is in use. Every step can be repeated after a power cut.
+f=/etc/gust-user.pending
+[ -s $f ] || exit 0
+new=$(cat $f)
+expr "$new" : '[a-z][a-z0-9_-]*$' >/dev/null || { rm $f; exit 0; }
+systemctl stop user@1000.service user-1000.slice
+pkill -KILL -u 1000; for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -u 1000 >/dev/null || break; sleep 0.2; done
+set -e
+old=$(id -nu 1000)
+[ "$old" = "$new" ] || usermod -l "$new" "$old"
+group=$(getent group 1000 | cut -d: -f1)
+[ "$group" = "$new" ] || groupmod -n "$new" "$group"
+sed -i "s/^$old:/$new:/" /etc/subuid /etc/subgid
+home=$(getent passwd 1000 | cut -d: -f6)
+if [ "$home" != "/home/$new" ]; then
+	[ ! -d "$home" ] || mv -T "$home" "/home/$new"
+	usermod -d "/home/$new" "$new"
+fi
+rm $f

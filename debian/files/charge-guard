@@ -1,0 +1,157 @@
+#!/usr/bin/python3 -u
+"""Charging of the POCO C65: battery temperature limits (stock), charger type, charge current.
+
+Owns the registers of the charging chip (SC89890H, i2c 6-006a) for current and voltage. The kernel driver caps
+the current at 448 mA and keeps copies of the registers, so nothing else may write constant_charge_*.
+Charging stops at >= 50 C or <= 0 C and resumes between 6 and 47 C; 4.10 V from 45 C, 4.448 V again from 43 C;
+448 mA from 43 C until 40 C; below that the current is steered to hold 41 to 42 C. No valid reading = stop. A computer or an unknown charger gets
+the low limits. /etc/charge-guard.conf: ma=<battery current>. Above 1200 mA it asks the charger for 9 V.
+limit=<percent>: charging stops there and goes on 5 below it; the phone runs from the cable meanwhile.
+"""
+import ctypes, fcntl, os, signal, sys, time
+
+BAT = '/sys/class/power_supply/mt6358-battery/'
+UDC = '/sys/class/udc/'
+LOW, MOST = 448, 2000
+HOT, NONE = 9999, -1
+
+
+def say(text):
+    try:
+        with open('/dev/kmsg', 'w') as f: f.write('gust: ' + text + '\n')
+    except OSError: pass
+
+
+def setting(name, low, high, default):
+    try:
+        with open('/etc/charge-guard.conf') as f:
+            for line in f:
+                if line.startswith(name + '='): return max(low, min(high, int(line[len(name) + 1:])))
+    except (OSError, ValueError): pass
+    return default
+
+
+def full(percent, limit, was):
+    """Is the battery at the user's limit? Once there, until it is 5 % below."""
+    return limit < 100 and percent >= (limit - 4 if was else limit)
+
+
+class Limits:
+    """What the battery temperature (0.1 C) allows."""
+    off, volt, slow = True, 0, False
+
+    def update(self, t):
+        if t >= 500 or t <= 0: self.off = True
+        elif 60 <= t <= 470: self.off = False
+        if t >= 450: self.volt = 4100
+        elif t <= 430 or not self.volt: self.volt = 4448
+        if t >= 430 or t < 100: self.slow = True
+        elif t <= 400: self.slow = False
+
+
+def steer(now, most, t):
+    """Next current: up slowly while the battery is cool, down faster when it gets warm. Rests at 41 to 42 C."""
+    if t >= 420: now -= 120
+    elif t <= 410: now += 60
+    return max(LOW, min(most, now))
+
+
+class Msg(ctypes.Structure): _fields_ = [('addr', ctypes.c_uint16), ('flags', ctypes.c_uint16), ('len', ctypes.c_uint16), ('buf', ctypes.c_void_p)]
+class Rdwr(ctypes.Structure): _fields_ = [('msgs', ctypes.c_void_p), ('nmsgs', ctypes.c_uint32)]
+
+
+class Chip:
+    def __init__(self):
+        self.fd = os.open('/dev/i2c-6', os.O_RDWR)
+        fcntl.ioctl(self.fd, 0x0706, 0x6a)  # I2C_SLAVE_FORCE, the kernel driver has it too
+
+    def get(self, a):
+        # Address and answer in one transfer: in two, the kernel driver gets in between and the answer is of its register.
+        reg, val = ctypes.c_uint8(a), ctypes.c_uint8()
+        both = (Msg * 2)(Msg(0x6a, 0, 1, ctypes.addressof(reg)), Msg(0x6a, 1, 1, ctypes.addressof(val)))
+        fcntl.ioctl(self.fd, 0x0707, Rdwr(ctypes.addressof(both), 2))  # I2C_RDWR
+        return val.value
+
+    def put(self, a, mask, v):
+        old = self.get(a); new = old & ~mask | v & mask
+        if new != old: os.write(self.fd, bytes([a, new]))
+
+    def charge(self, ma): self.put(4, 0x7f, ma // 60)          # 60 mA steps, never rounded up
+    def volt(self, mv): self.put(6, 0xfc, (mv - 3840) // 16 << 2)
+    # Bit 7 switches the input off. The chip sets it by itself in a charger check, so it is cleared every time.
+    def input(self, ma): self.put(0, 0xff, (ma - 100) // 50)   # also keeps the ILIM pin out of it
+    def online(self): return bool(self.get(0xb) & 4)
+    def vbus(self): return 2600 + (self.get(0x11) & 0x7f) * 100
+
+    def detect(self, fast):
+        """Charger type: 3 wall charger, 4 the same at 9 V, 1 computer. The phone's USB lets go of the wires meanwhile,
+        and stays off them at 9 V, they carry the request for it."""
+        try:
+            with open(UDC + os.listdir(UDC)[0] + '/state') as f:
+                if f.read().strip() == 'configured': return 1
+        except (OSError, IndexError): pass
+        usb('disconnect')
+        try:
+            time.sleep(0.3)
+            self.put(2, 0x0e, 0)  # a check cut off by pulling the cable stays set and blocks the next one
+            self.put(2, 0x0e, 0x0a if fast else 0x02)
+            time.sleep(3.5 if fast else 1)
+            self.input(500)  # the chip picked a limit of its own
+            return self.get(0xb) >> 5
+        finally:
+            if not (fast and self.vbus() > 7000): usb('connect')
+
+
+def usb(what):
+    try:
+        with open(UDC + os.listdir(UDC)[0] + '/soft_connect', 'w') as f: f.write(what)
+    except (OSError, IndexError): pass
+
+
+def battery(what, default):
+    try:
+        with open(BAT + what) as f: return int(f.read())
+    except (OSError, ValueError): return default
+
+
+def main():
+    chip, lim, kind, ma, flow, told, high, held = Chip(), Limits(), NONE, LOW, LOW, None, False, False
+    def low(*a):
+        chip.charge(LOW); chip.input(500); usb('connect')
+        if a: sys.exit(0)
+    again = 0  # when to repeat a check without result
+    fell = 0   # readings in a row without 9 V; single ones are false
+    signal.signal(signal.SIGTERM, low)
+    try:
+        while True:
+            t = battery('temp', HOT)
+            lim.update(t)
+            if lim.off: chip.charge(0)
+            chip.volt(lim.volt)
+            fell = fell + 1 if high and chip.vbus() < 7000 else 0
+            if not chip.online():
+                if kind != NONE: low(); kind, high = NONE, False
+                chip.put(2, 0x0e, 0)  # a check cut off by a loose cable would block the next one
+            elif kind == NONE or fell >= 3 or (kind == 0 and time.monotonic() > again):
+                low() if not lim.off else None
+                ma = setting('ma', LOW, MOST, LOW)
+                kind = chip.detect(ma > 1200); high = ma > 1200 and chip.vbus() > 7000
+                chip.put(0xd, 0xff, 0x80 | 20)  # a weak charger is not pulled below 4.6 V
+                if ma > 1200 and not high: ma = 1200
+                fell = 0
+                again = time.monotonic() + 30
+                say(f'charger type {kind}, {chip.vbus()} mV')
+            wall = kind in (3, 4)
+            flow = steer(flow, ma, t) if wall and not lim.slow else LOW
+            held = full(battery('capacity', 0), setting('limit', 50, 100, 100), held)
+            now = 0 if lim.off or held else flow
+            chip.input((1650 if high else 1500) if wall else 500)
+            chip.charge(now)
+            if (lim.off, lim.slow, lim.volt, held) != told: told = lim.off, lim.slow, lim.volt, held; say(f'charge {now} mA, {lim.volt} mV at {t} (0.1 C)')
+            time.sleep(5)
+    finally:
+        low()
+        if lim.off: chip.charge(0)
+
+
+if __name__ == '__main__': main()

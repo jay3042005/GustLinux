@@ -1,0 +1,43 @@
+#!/usr/bin/python3 -I
+"""Sizes and versions of the installed apps, for Settings > Apps: {desktop id: {from, version, size, data}}.
+from: store (Flatpak), system (Debian package), phone (made for this phone), own (added by hand)."""
+import json, subprocess
+from pathlib import Path
+
+HOME = Path.home()
+SYSTEM = Path("/usr/share/applications")
+
+
+def run(*a):
+    return subprocess.run(a, capture_output=True, text=True).stdout
+
+
+def disk(path):
+    r = run("du", "-sk", str(path)).split()
+    return int(r[0]) * 1024 if r else 0
+
+
+out = {p.stem: {"from": "own"} for p in (HOME / ".local/share/applications").glob("*.desktop")}
+owner = {}
+for line in run("dpkg-query", "-S", *map(str, SYSTEM.glob("*.desktop"))).splitlines():
+    package, _, path = line.partition(": ")
+    if not package.startswith("diversion"):
+        owner[Path(path).stem] = package.split(",")[0].split(":")[0]
+facts = {}
+if owner:
+    for line in run("dpkg-query", "-W", "-f", "${Package}\t${Version}\t${Installed-Size}\n", *sorted(set(owner.values()))).splitlines():
+        package, version, size = line.split("\t")
+        facts[package] = (version.split(":")[-1].rsplit("-", 1)[0], int(size or 0) * 1024)
+for app, package in owner.items():
+    if package == "gust-ios27": out[app] = {"from": "phone"}
+    elif package in facts: out[app] = {"from": "system", "package": package, "version": facts[package][0], "size": facts[package][1]}
+r = run("phone-store", "list")
+flatpaks = json.loads(r)["apps"] if r.strip() else {}
+for p in (HOME / ".local/share/flatpak/exports/share/applications").glob("*.desktop"):
+    # An app may bring more than one entry: the longest id that fits.
+    key = max((k for k in flatpaks if p.stem == k or p.stem.startswith(k + ".")), key=len, default=p.stem)
+    f = flatpaks.get(key, {})
+    out[p.stem] = {"from": "store", "key": key, "version": f.get("version") or "", "size": f.get("size") or 0, "data": disk(HOME / ".var/app" / key)}
+if "firefox-esr" in out:
+    out["firefox-esr"]["data"] = sum(disk(d) for d in (HOME / ".mozilla", HOME / ".cache/mozilla") if d.is_dir())
+print(json.dumps(out))

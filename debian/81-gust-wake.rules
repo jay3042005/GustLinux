@@ -1,0 +1,1 @@
+ACTION=="add", SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="mtk-pmic-keys", TAG+="systemd", ENV{SYSTEMD_WANTS}+="gust-wake@%k.service"

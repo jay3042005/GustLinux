@@ -1,0 +1,5 @@
+#!/bin/sh
+# Charging stops at this percentage: phone-charge-limit 80|90|100. charge-guard reads it within 5 seconds.
+case "$1" in 80|90|100) ;; *) echo "phone-charge-limit 80|90|100"; exit 2 ;; esac
+f=/etc/charge-guard.conf; umask 022
+{ grep -v '^limit=' $f; echo "limit=$1"; } > $f.new && mv $f.new $f

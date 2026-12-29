@@ -1,4 +1,0 @@
-#!/bin/sh
-# The panel needs a moment to close.
-sleep 0.6; d=$HOME/Pictures/Screenshots; mkdir -p "$d"; f=$d/$(date +%Y%m%d-%H%M%S).png
-grim -o DSI-1 "$f" && notify-send -i "$f" "Screenshot saved" "$f"

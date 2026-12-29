@@ -1,0 +1,161 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  canvas { width: 100%; height: 100%; object-fit: contain; display: block; outline: 0; touch-action: none; transition: transform .7s cubic-bezier(.22, 1, .36, 1); }
+  canvas.wait { transform: scale(.975); }
+
+  /* Shown until the desktop is there: a phone, and a large screen growing out of it. */
+  #start { --ink: #ece4f1; --tone: #d3b3ee; --back: #131116; position: fixed; inset: 0; display: grid; place-content: center; justify-items: center;
+    background: var(--back); color: var(--ink); font: 500 clamp(20px, 1.9vw, 32px) "Segoe UI Variable Display", "Segoe UI", sans-serif; cursor: default; user-select: none; transition: opacity .55s ease; }
+  #start.done { opacity: 0; pointer-events: none; }
+  #start::before { content: ""; position: absolute; inset: 0; background: radial-gradient(42vmax 32vmax at 50% 44%, #5b3b7a55, transparent 70%); animation: rise 1.6s ease-out both; }
+  #start > * { position: relative; }
+  #start svg { width: clamp(220px, 27vw, 480px); overflow: visible; fill: none; stroke: var(--ink); stroke-width: 3; stroke-linecap: round; transition: transform .7s cubic-bezier(.4, 0, .2, 1); }
+  #start.done svg { transform: scale(1.12); }
+  #start p { margin: 34px 0 6px; letter-spacing: -.01em; animation: up .6s .55s cubic-bezier(.22, 1, .36, 1) both; }
+  #start small { font-size: .64em; font-weight: 400; opacity: .6; animation: dim .6s .7s ease-out both; }
+  #start i { width: 8.5em; height: 3px; margin-top: 30px; border-radius: 3px; background: #ffffff1c; overflow: hidden; animation: rise .5s 1.1s ease-out both; }
+  #start i::after { content: ""; display: block; width: 40%; height: 100%; border-radius: 3px; background: var(--tone); animation: run 1.5s 1.1s cubic-bezier(.45, 0, .55, 1) infinite both; }
+  .screen { x: 20px; y: 14px; width: 136px; height: 88px; rx: 9px; animation: grow .85s .5s cubic-bezier(.22, 1, .36, 1) both; }
+  .stand { stroke-dasharray: 1; animation: draw .45s 1.05s ease-out both; }
+  .phone { animation: aside .85s .5s cubic-bezier(.22, 1, .36, 1) both; }
+  .phone g { transform-origin: 150px 89px; animation: pop .5s cubic-bezier(.22, 1, .36, 1) both; }
+  .phone rect { fill: var(--back); }
+  .tile { stroke: none; fill: var(--tone); transform-box: fill-box; transform-origin: center; animation: pop .45s cubic-bezier(.22, 1, .36, 1) both; }
+  @keyframes grow { from { x: 78px; y: 31px; width: 44px; height: 78px; opacity: 0; } 25% { opacity: 1; } }
+  @keyframes aside { from { transform: translate(-50px, -19px); } }
+  @keyframes pop { from { transform: scale(.82); opacity: 0; } }
+  @keyframes draw { from { stroke-dashoffset: 1; opacity: 0; } 1% { opacity: 1; } to { stroke-dashoffset: 0; } }
+  @keyframes up { from { transform: translateY(10px); opacity: 0; } }
+  @keyframes rise { from { opacity: 0; } }
+  @keyframes dim { from { opacity: 0; } }
+  @keyframes run { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+  @media (prefers-reduced-motion: reduce) { #start *, #start::before, #start i::after { animation: none; } canvas, #start svg { transition: none; } canvas.wait, #start.done svg { transform: none; } #start i::after { width: 100%; } }
+</style>
+<canvas id="c" class="wait" width="1280" height="720"></canvas>
+<div id="start">
+  <svg viewBox="0 0 200 140">
+    <rect class="screen"/>
+    <rect class="tile" x="29" y="23" width="118" height="6" rx="3" style="animation-delay: 1.05s; opacity: .45"/>
+    <rect class="tile" x="29" y="35" width="55" height="58" rx="5" style="animation-delay: 1.15s; opacity: .9"/>
+    <rect class="tile" x="90" y="35" width="57" height="58" rx="5" style="animation-delay: 1.25s; opacity: .3"/>
+    <path class="stand" pathLength="1" d="M88 103V121M66 121H110"/>
+    <g class="phone"><g><rect x="128" y="50" width="44" height="78" rx="9"/><path d="M145 119H155"/></g></g>
+  </svg>
+  <p>Starting desktop</p><small id="name"></small><i></i>
+</div>
+<script>
+// The picture of the phone's desktop, and the mouse going back. The messages are the ones of phone-desk-stream.c.
+const c = document.getElementById("c"), g = c.getContext("2d", { alpha: false, desynchronized: true });
+const ws = new WebSocket("ws://" + location.host + "/ws" + location.search);
+ws.binaryType = "arraybuffer";
+let decoder, next = null, waiting = true, speaker = null;
+
+// The phone says when its desktop is there. Not before the start picture has finished, and not without a picture.
+const start = document.getElementById("start");
+let drawn = false, ready = false, calm = false;
+document.getElementById("name").textContent = decodeURIComponent(location.hash.slice(1));
+function reveal() {
+  if (!(drawn && ready && calm) || start.className) return;
+  c.className = ""; start.className = "done";
+  setTimeout(() => start.remove(), 800);
+}
+setTimeout(() => { calm = true; reveal(); }, 900);
+setTimeout(() => { ready = true; reveal(); }, 20000);
+
+// Sound arrives in pieces of 10 ms. The player keeps about 45 ms in store and runs up to 0.5 % faster or
+// slower to stay there, because the clocks of the phone and the laptop are never quite the same.
+const player = `registerProcessor("player", class extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.b = [new Float32Array(65536), new Float32Array(65536)]; this.w = 0; this.r = 0; this.on = false; this.off = 0;
+    this.port.onmessage = e => {
+      const d = new Int16Array(e.data, 5 + 3);
+      for (let i = 0; i < d.length; i += 2, this.w++) { this.b[0][this.w & 65535] = d[i] / 32768; this.b[1][this.w & 65535] = d[i + 1] / 32768; }
+    };
+  }
+  process(_, [out]) {
+    const want = 2160, n = out[0].length;
+    let have = this.w - this.r;
+    if (have > want + 9600) { this.r = this.w - want; have = want; this.off = 0; }
+    if (!this.on && have < want) return true;
+    this.on = have > n + 4;
+    if (!this.on) return true;
+    this.off += ((have - want) / want - this.off) * 0.002;
+    const rate = 1 + Math.max(-0.005, Math.min(0.005, this.off * 0.02));
+    for (let i = 0; i < n; i++, this.r += rate) {
+      const k = Math.floor(this.r), t = this.r - k;
+      for (let c = 0; c < 2; c++) {
+        const b = this.b[c], p = b[(k - 1) & 65535], q = b[k & 65535], s = b[(k + 1) & 65535], u = b[(k + 2) & 65535];
+        if (out[c]) out[c][i] = q + 0.5 * t * (s - p + t * (2 * p - 5 * q + 4 * s - u + t * (3 * (q - s) + u - p)));
+      }
+    }
+    return true;
+  }
+})`;
+(async () => {
+  const a = new AudioContext({ sampleRate: 48000, latencyHint: "interactive" });
+  await a.audioWorklet.addModule(URL.createObjectURL(new Blob([player], { type: "text/javascript" })));
+  const n = new AudioWorkletNode(a, "player", { numberOfInputs: 0, outputChannelCount: [2] });
+  n.connect(a.destination);
+  speaker = n.port;
+})();
+
+function send(type, bytes, fill) {
+  const b = new ArrayBuffer(5 + bytes), v = new DataView(b);
+  v.setUint8(0, type); v.setUint32(1, bytes, true);
+  if (fill) fill(v);
+  if (ws.readyState === 1) ws.send(b);
+}
+function shown(f) { send(6, 4, v => v.setUint32(5, f.timestamp / 1000, true)); f.close(); }
+function draw() {
+  if (next) {
+    if (c.width !== next.displayWidth || c.height !== next.displayHeight) { c.width = next.displayWidth; c.height = next.displayHeight; }
+    g.drawImage(next, 0, 0); shown(next); next = null;
+    if (!drawn) { drawn = true; reveal(); }
+  }
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+function open() {
+  waiting = true;
+  decoder = new VideoDecoder({
+    output: f => { if (next) shown(next); next = f; },
+    error: () => { open(); send(10, 0); }     // starts again with a whole picture
+  });
+  decoder.configure({ codec: "avc1.42E02A", optimizeForLatency: true, hardwareAcceleration: "no-preference" });
+}
+open();
+ws.onmessage = e => {
+  const v = new DataView(e.data);
+  if (v.getUint8(0) === 11) {
+    // Numbers of 16 bit have to start at an even place.
+    const d = new Uint8Array(e.data.byteLength + 3); d.set(new Uint8Array(e.data, 5), 8);
+    speaker?.postMessage(d.buffer, [d.buffer]);
+    return;
+  }
+  if (v.getUint8(0) === 14) { ready = true; reveal(); return; }
+  if (v.getUint8(0) !== 1) return;
+  const key = v.getUint8(5) === 1;
+  if (waiting && !key) { send(6, 4, a => a.setUint32(5, v.getUint32(6, true), true)); return; }
+  waiting = false;
+  decoder.decode(new EncodedVideoChunk({ type: key ? "key" : "delta", timestamp: v.getUint32(6, true) * 1000, data: new Uint8Array(e.data, 10) }));
+};
+
+function at(e) {
+  const r = c.getBoundingClientRect(), s = Math.min(r.width / c.width, r.height / c.height), w = c.width * s, h = c.height * s;
+  const n = x => Math.round(Math.max(0, Math.min(1, x)) * 65535);
+  send(2, 4, v => { v.setUint16(5, n((e.clientX - (r.width - w) / 2) / w), true); v.setUint16(7, n((e.clientY - (r.height - h) / 2) / h), true); });
+}
+const buttons = [0x110, 0x112, 0x111, 0x113, 0x114];
+c.addEventListener("pointermove", at);
+c.addEventListener("pointerdown", e => { c.setPointerCapture(e.pointerId); });
+for (const [name, down] of [["mousedown", 1], ["mouseup", 0]]) addEventListener(name, e => { e.preventDefault(); at(e); send(3, 3, v => { v.setUint16(5, buttons[e.button] ?? 0x110, true); v.setUint8(7, down); }); });
+addEventListener("contextmenu", e => e.preventDefault());
+addEventListener("wheel", e => {
+  e.preventDefault();
+  const k = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? 800 : 1.2, n = x => Math.max(-32000, Math.min(32000, Math.round(x * k)));
+  send(4, 4, v => { v.setInt16(5, n(e.deltaX), true); v.setInt16(7, n(e.deltaY), true); });
+}, { passive: false });
+</script>

@@ -1,0 +1,775 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GustLinux setup</title>
+<style>
+[data-theme=light] {
+  color-scheme: light;
+  --bg: #fff; --card: #f2f2f7; --ink: #000; --muted: #63636a; --hair: #d8d8dd; --press: #dcdce2;
+  --fill: #006ee6; --link: #006ee6; --bad: #c9001a; --idle: #85858c;
+  --tray: #e3e4ea; --key: #fff; --key-alt: #cbcdd6; --key-down: #b4b7c2; --thumb: #fff;
+  --glass: #ffffffd9; --rim: #0000002b; --shine: #fff; --bar: #fffffff0;
+}
+[data-theme=dark] {
+  color-scheme: dark;
+  --bg: #000; --card: #1c1c1e; --ink: #fff; --muted: #a1a1a8; --hair: #38383b; --press: #323235;
+  --fill: #0a74e8; --link: #4aa3ff; --bad: #ff7a72; --idle: #7c7c84;
+  --tray: #1f1f22; --key: #4a4a4f; --key-alt: #333337; --key-down: #707077; --thumb: #5b5b61;
+  --glass: #3a3a3ee0; --rim: #00000080; --shine: #ffffff5c; --bar: #000000f0;
+}
+:root {
+  --top: max(env(safe-area-inset-top, 0px), 28px);
+  --bottom: max(env(safe-area-inset-bottom, 0px), 20px);
+  --left: max(env(safe-area-inset-left, 0px), 20px);
+  --right: max(env(safe-area-inset-right, 0px), 20px);
+  --nav: 56px;
+  --move: cubic-bezier(.22, .8, .24, 1);
+}
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; overflow: hidden; overscroll-behavior: none; background: var(--bg); }
+body {
+  font: 1.0625rem/1.35 "Adwaita Sans", Inter, Cantarell, "Noto Sans", system-ui, sans-serif;
+  letter-spacing: -.012em; color: var(--ink);
+  -webkit-user-select: none; user-select: none; touch-action: manipulation;
+}
+button, input { font: inherit; letter-spacing: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--link); outline-offset: 2px; }
+h1:focus { outline: none; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+#app { position: relative; height: 100%; max-width: 480px; margin: auto; overflow: hidden; }
+
+/* Top bar: a glass back button, and a hard edge once content scrolls beneath it. */
+#bar {
+  position: absolute; z-index: 20; inset: 0 0 auto; height: calc(var(--top) + var(--nav));
+  padding: var(--top) var(--right) 0 calc(var(--left) - 4px); display: flex; align-items: center;
+  border-bottom: 1px solid transparent; transition: opacity .2s; pointer-events: none;
+}
+#bar[data-hide] { opacity: 0; visibility: hidden; }
+#bar[data-edge] { background: var(--bar); border-color: var(--hair); }
+#back {
+  pointer-events: auto; width: 44px; height: 44px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  background: var(--glass); box-shadow: 0 0 0 1px var(--rim), inset 0 1.5px 1px -.5px var(--shine), 0 3px 10px #0000001a;
+  transition: transform .18s var(--move);
+}
+#back:active { transform: scale(1.1); }
+#back svg { width: 22px; margin-left: -2px; }
+
+/* Screens */
+.screen {
+  position: absolute; inset: 0; display: flex; flex-direction: column;
+  padding: calc(var(--top) + var(--nav)) var(--right) var(--bottom) var(--left);
+  background: var(--bg); overflow: hidden auto; scrollbar-width: none;
+  transition: transform .42s var(--move), opacity .3s, visibility 0s .42s;
+}
+.screen::-webkit-scrollbar, .body::-webkit-scrollbar { display: none; }
+.screen[data-pos=before] { transform: translateX(-28%); opacity: 0; visibility: hidden; }
+.screen[data-pos=after] { transform: translateX(100%); visibility: hidden; }
+.screen[data-pos=now] { transition-delay: 0s; }
+.screen > * { flex-shrink: 0; }
+.glyph { display: block; width: 54px; height: 54px; margin: 0 auto 12px; color: var(--link); }
+h1 { font-size: 1.875rem; font-weight: 700; line-height: 1.13; letter-spacing: -.026em; text-align: center; text-wrap: balance; }
+.sub { margin: 9px auto 0; max-width: 32ch; text-align: center; text-wrap: balance; color: var(--ink); }
+.err { min-height: 2.5em; padding: 7px 4px 0; text-align: center; font-size: .9375rem; line-height: 1.25; color: var(--bad); }
+.cta {
+  width: 100%; min-height: 52px; padding: 11px 20px; border-radius: 26px;
+  background: var(--fill); color: #fff; font-weight: 600;
+  box-shadow: inset 0 1.5px 1px -.5px #ffffff80, inset 0 0 0 1px #00000024;
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  transition: transform .18s var(--move), opacity .2s;
+}
+.cta:active { transform: scale(1.025); }
+.cta:disabled { opacity: .72; transform: none; cursor: default; }
+.spin { display: none; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid; border-right-color: transparent; animation: spin .8s linear infinite; }
+.cta:disabled .spin { display: block; }
+@keyframes spin { to { rotate: 1turn; } }
+
+/* Wallpaper: both versions are drawn, the nearest theme picks one. */
+.wall { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+[data-theme=light] .wd, [data-theme=dark] .wl { display: none; }
+[data-theme=dark] .phone[data-theme=light] .wl { display: inline; }
+
+#welcome { padding: 0 var(--right) var(--bottom) var(--left); color: #fff; background: #0a2f9c; }
+#welcome > :not(.wall, .shade) { position: relative; }
+.shade { position: absolute; inset: auto 0 0; height: 300px; background: linear-gradient(#06185e00, #06185ed9 38%, #06185e); }
+#hello { width: min(82%, 330px); margin: 25vh auto auto; display: block; overflow: visible; }
+#hello path { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-dasharray: 1; animation: write 2.6s .35s cubic-bezier(.45, .05, .35, 1) backwards; }
+@keyframes write { from { stroke-dashoffset: 1; } }
+#welcome h1 { font-size: 1.625rem; }
+#welcome .sub { color: inherit; margin-bottom: 24px; }
+#welcome .cta {
+  background: #ffffff30; box-shadow: 0 0 0 1px #0000003d, inset 0 1.5px 1px -.5px #fff, inset 0 -1px 1px -.5px #ffffff80;
+}
+#welcome :focus-visible { outline-color: #fff; }
+
+/* Name */
+#name-in, #user-in {
+  width: 100%; height: 52px; margin-top: 18px; padding: 0 18px; border-radius: 26px; border: 0;
+  background: var(--card); box-shadow: inset 0 0 0 1px var(--idle); caret-color: var(--link); -webkit-user-select: text; user-select: text;
+}
+#name-in:focus, #user-in:focus { outline: none; box-shadow: inset 0 0 0 2px var(--link); }
+#name-in::placeholder, #user-in::placeholder { color: var(--muted); opacity: 1; }
+#name, #user, #pin, #confirm { padding-bottom: 0; }
+#name .cta, #user .cta, #confirm .cta { margin: auto 0 14px; }
+#pin .cta { margin: 2px 0 14px; }
+#swap { margin: auto auto 0; min-height: 44px; padding: 0 16px; border-radius: 22px; color: var(--link); }
+#swap:active { background: var(--card); }
+.tray {
+  margin: 0 calc(0px - var(--right)) 0 calc(0px - var(--left)); padding: 9px 5px var(--bottom);
+  border-radius: 26px 26px 0 0; background: var(--tray); box-shadow: inset 0 1px 0 var(--shine), 0 0 0 1px var(--rim); touch-action: none;
+}
+.tray div { display: flex; justify-content: center; }
+.key {
+  position: relative; flex: 0 0 10%; height: 48px; padding: 0; border: solid transparent; border-width: 3px 2.5px;
+  border-radius: 11px; background: var(--key) padding-box; font-size: 1.375rem; line-height: 1; letter-spacing: 0;
+  display: grid; place-items: center; align-content: center;
+}
+.key svg { width: 24px; }
+.key.alt { background-color: var(--key-alt); }
+.key.wide { flex-basis: 15%; } .key.space { flex-basis: 55%; font-size: 1rem; }
+.key.num { height: 43px; font-size: 1.125rem; }
+.key.mode { font-size: 1rem; }
+.key.space.long { flex-basis: 70%; } .key.space.short { flex-basis: 35%; }
+.kb[data-layer=abc] .sym, .kb[data-layer=sym] .abc { display: none; }
+.key:active, .key.down { background-color: var(--key-down); }
+.kb[data-shift=once] .let, .kb[data-shift=lock] .let { text-transform: uppercase; }
+.kb[data-shift=once] .shift, .kb[data-shift=lock] .shift { background-color: var(--ink); color: var(--bg); }
+.kb:not([data-shift=lock]) .lock { display: none; }
+.pop.down::after {
+  content: attr(data-k); position: absolute; z-index: 3; bottom: calc(100% + 2px); left: -6px; right: -6px; height: 52px;
+  display: grid; place-items: center; border-radius: 14px; background: var(--key); box-shadow: 0 0 0 1px var(--rim), 0 4px 12px #0003;
+  font-size: 1.875rem; pointer-events: none;
+}
+
+/* PIN */
+.dots { min-height: 68px; margin-top: 12px; display: flex; align-items: center; justify-content: center; gap: 13px; }
+.dots i { width: 14px; height: 14px; border-radius: 50%; border: 1.5px solid var(--idle); transition: background-color .1s; }
+.dots i.on { background: var(--ink); border-color: var(--ink); }
+.no { animation: no .36s ease-out; }
+.field {
+  height: 52px; margin-top: 18px; padding: 0 18px; border-radius: 26px; background: var(--card); box-shadow: inset 0 0 0 2px var(--link);
+  display: flex; align-items: center; overflow: hidden; white-space: nowrap;
+}
+.field b { font-size: 1.5rem; letter-spacing: .06em; line-height: 1; }
+.field i { flex: none; width: 2px; height: 24px; border-radius: 1px; background: var(--link); }
+.field span { margin-left: 3px; color: var(--muted); }
+#app[data-pw] .dots, #app[data-pw] .pinpad, #app:not([data-pw]) .field, #app:not([data-pw]) .kb.secret { display: none; }
+@keyframes no { 20% { transform: translateX(-10px); } 45% { transform: translateX(8px); } 70% { transform: translateX(-4px); } }
+.tray.pinpad { display: grid; grid-template-columns: repeat(3, 1fr); }
+.pinpad .key { height: clamp(52px, 7.6vh, 62px); border-radius: 13px; font-size: 1.625rem; }
+.pinpad .key small { font-size: .6875rem; font-weight: 600; letter-spacing: .14em; margin: 2px -.14em 0 0; min-height: .9em; }
+.pinpad .key:nth-child(10) { grid-column: 2; }
+.pinpad .alt { background-color: transparent; }
+
+/* Appearance */
+.looks { flex: 1 0 auto; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: center; padding: 18px 0; }
+.look { position: relative; display: block; text-align: center; cursor: pointer; }
+.look input, .seg input, .zone input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: pointer; }
+.phone {
+  position: relative; width: min(100% - 12px, 23vh, 160px); aspect-ratio: 9 / 18.5; margin: 0 auto 12px; overflow: hidden;
+  border-radius: 28px; border: 4px solid #17171a; box-shadow: 0 0 0 1px #8e8e93; color: #fff;
+  transition: transform .18s var(--move);
+}
+.look:active .phone { transform: scale(1.02); }
+.phone b { position: absolute; top: 9%; left: 0; right: 0; font-size: 2.125rem; font-weight: 600; letter-spacing: -.04em; line-height: 1; }
+.phone u { position: absolute; left: 7%; right: 7%; bottom: 6%; height: 20%; border-radius: 16px; background: var(--glass); box-shadow: 0 0 0 1px var(--rim), inset 0 1.5px 1px -.5px var(--shine); }
+.phone u::before, .phone u::after { content: ""; position: absolute; left: 14%; height: 5px; border-radius: 3px; background: var(--ink); width: 44%; top: 31%; }
+.phone u::after { background: var(--muted); width: 68%; top: 57%; }
+.look span { display: block; }
+.tick { width: 24px; height: 24px; display: block; margin: 7px auto 0; border-radius: 50%; border: 1.5px solid var(--idle); color: transparent; }
+:checked ~ .tick { background: var(--fill); border-color: var(--fill); color: #fff; }
+.look:has(:focus-visible), .seg label:has(:focus-visible) { outline: 3px solid var(--link); outline-offset: 2px; border-radius: 22px; }
+
+/* Clock and time zone */
+#time { padding: 0; overflow: hidden; }
+.body { flex: 1 1 0; min-height: 0; overflow: hidden auto; scrollbar-width: none; overscroll-behavior: contain; padding: calc(var(--top) + var(--nav)) var(--right) 16px var(--left); }
+#time > .cta { width: auto; margin: 10px var(--right) var(--bottom) var(--left); }
+.seg { display: grid; grid-template-columns: 1fr 1fr; margin-top: 20px; padding: 3px; border-radius: 28px; background: var(--card); }
+.seg label { position: relative; padding: 7px 4px 8px; border-radius: 25px; text-align: center; font-size: .8125rem; line-height: 1.25; cursor: pointer; }
+.seg strong { display: block; font-size: 1.0625rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.seg label:has(:checked) { background: var(--thumb); box-shadow: 0 0 0 1px var(--rim), inset 0 1.5px 1px -.5px var(--shine); }
+.list { border-radius: 26px; background: var(--card); overflow: hidden; }
+#zones { margin-top: 16px; }
+.zone, #rows button { position: relative; width: 100%; min-height: 56px; padding: 7px 18px; display: flex; align-items: center; gap: 12px; text-align: left; line-height: 1.25; cursor: pointer; }
+.zone + .zone::before, #rows button + button::before { content: ""; position: absolute; top: 0; left: 18px; right: 18px; height: 1px; background: var(--hair); }
+.zone:active, #rows button:active { background: var(--press); }
+.zone span { flex: 1; min-width: 0; }
+.zone small { display: block; font-size: .875rem; color: var(--muted); }
+.zone svg { width: 22px; flex: none; color: var(--link); visibility: hidden; }
+.zone :checked ~ svg { visibility: visible; }
+.zone:has(:focus-visible), #rows button:focus-visible { outline: 3px solid var(--link); outline-offset: -3px; border-radius: 26px; }
+
+/* Review */
+#rows { margin: 22px 0 auto; }
+#rows span { flex: none; }
+#rows strong { flex: 1; min-width: 0; font-weight: 400; text-align: right; color: var(--muted); overflow-wrap: anywhere; }
+#rows svg { width: 15px; flex: none; margin: 0 -5px 0 -5px; color: var(--idle); }
+#rows button:disabled { cursor: default; opacity: .6; }
+#note { margin-top: 14px; padding: 13px 18px; border-radius: 26px; background: var(--card); text-align: center; font-size: .9375rem; }
+#note:empty { display: none; }
+#note strong { display: block; font-weight: 600; }
+#note.bad strong { color: var(--bad); }
+#review .cta { margin-top: 14px; }
+
+@media (max-height: 699px) {
+  :root { --top: max(env(safe-area-inset-top, 0px), 6px); --bottom: max(env(safe-area-inset-bottom, 0px), 12px); --nav: 50px; }
+  .glyph { width: 40px; height: 40px; margin: -8px auto 6px; }
+  h1 { font-size: 1.5rem; }
+  .sub { font-size: .9375rem; margin-top: 5px; }
+  .cta { min-height: 48px; }
+  .key { height: 43px; } .key.num { height: 38px; }
+  #name-in, #user-in { margin-top: 12px; height: 48px; }
+  .err { font-size: .875rem; padding-top: 5px; }
+  #name .cta, #user .cta, #pin .cta, #confirm .cta { margin-bottom: 10px; }
+  .field { height: 48px; margin-top: 12px; }
+  .dots { min-height: 44px; margin-top: 6px; }
+  .pinpad .key { height: 50px; }
+  .phone b { font-size: 1.75rem; }
+  #rows { margin-top: 16px; } #hello { margin-top: 21vh; }
+}
+@media (prefers-contrast: more) {
+  :root { --muted: var(--ink); --idle: var(--ink); --hair: var(--ink); --rim: var(--ink); }
+  .key, .list, .seg { outline: 1px solid var(--ink); outline-offset: -3px; }
+  #welcome .cta { background: #fff; color: #000; }
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root { --glass: var(--card); --bar: var(--bg); }
+  #welcome .cta { background: #fff; color: #000; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-property: opacity, visibility !important; }
+  .screen[data-pos] { transform: none; transition-duration: .15s; }
+  .screen[data-pos=now] { transition-property: opacity !important; }
+  .screen[data-pos=after] { opacity: 0; }
+  .cta:active, #back:active, .look:active .phone { transform: none; }
+  .no, #hello path { animation: none; }
+  .spin { animation-duration: 2.4s; }
+}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="a0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4db7ff"/><stop offset=".42" stop-color="#1668e8"/><stop offset="1" stop-color="#081f78"/></linearGradient>
+    <linearGradient id="a1" x1="0" y1=".3" x2="1" y2=".6"><stop offset="0" stop-color="#ff5b3d"/><stop offset=".55" stop-color="#ff9a3c"/><stop offset="1" stop-color="#ffe08a"/></linearGradient>
+    <linearGradient id="a2" x1="0" y1=".6" x2="1" y2=".2"><stop offset="0" stop-color="#0c3fc4"/><stop offset=".5" stop-color="#2f9bff"/><stop offset="1" stop-color="#a6ecff"/></linearGradient>
+    <linearGradient id="a3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c4f1ff" stop-opacity=".85"/><stop offset="1" stop-color="#4db7ff" stop-opacity="0"/></linearGradient>
+    <linearGradient id="b0" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0a1c4d"/><stop offset=".5" stop-color="#071233"/><stop offset="1" stop-color="#02040d"/></linearGradient>
+    <linearGradient id="b1" x1="0" y1=".3" x2="1" y2=".6"><stop offset="0" stop-color="#6e1c1c"/><stop offset=".55" stop-color="#c4532a"/><stop offset="1" stop-color="#f0a75a"/></linearGradient>
+    <linearGradient id="b2" x1="0" y1=".6" x2="1" y2=".2"><stop offset="0" stop-color="#05123f"/><stop offset=".5" stop-color="#12409c"/><stop offset="1" stop-color="#3f9ad6"/></linearGradient>
+    <linearGradient id="ink" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#cfe6ff"/></linearGradient>
+  </defs>
+  <symbol id="wall-a" viewBox="0 0 360 800" preserveAspectRatio="xMidYMid slice">
+    <path fill="url(#a0)" d="M0 0h360v800H0z"/>
+    <path fill="url(#a3)" d="M-20-20h400v90C270 190 130 40-20 190z"/>
+    <path fill="url(#a2)" d="M-20 560C90 440 210 600 380 400v150C230 720 100 560-20 690z"/>
+    <path fill="url(#a1)" d="M-20 500C90 400 200 560 380 345v90C220 640 90 470-20 585z"/>
+    <path fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="1.500" d="M-20 500C90 400 200 560 380 345"/>
+    <path fill="none" stroke="#fff" stroke-opacity=".35" stroke-width="1.500" d="M-20 690C100 560 230 720 380 550"/>
+  </symbol>
+  <symbol id="wall-b" viewBox="0 0 360 800" preserveAspectRatio="xMidYMid slice">
+    <path fill="url(#b0)" d="M0 0h360v800H0z"/>
+    <path fill="url(#b2)" d="M-20 560C90 440 210 600 380 400v150C230 720 100 560-20 690z"/>
+    <path fill="url(#b1)" d="M-20 500C90 400 200 560 380 345v90C220 640 90 470-20 585z"/>
+    <path fill="none" stroke="#fff" stroke-opacity=".5" stroke-width="1.500" d="M-20 500C90 400 200 560 380 345"/>
+    <path fill="none" stroke="#fff" stroke-opacity=".2" stroke-width="1.500" d="M-20 690C100 560 230 720 380 550"/>
+  </symbol>
+  <g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 4.500L7.500 12l7.500 7.500" stroke-width="2.400"/></symbol>
+    <symbol id="i-next" viewBox="0 0 24 24"><path d="M8 4l8 8-8 8" stroke-width="2.800"/></symbol>
+    <symbol id="i-tick" viewBox="0 0 24 24"><path d="M6 12.700l4 4.100L18 7.600" stroke-width="2.400"/></symbol>
+    <symbol id="i-del" viewBox="0 0 24 24"><path d="M9 5h10.500A1.500 1.500 0 0121 6.500v11a1.500 1.500 0 01-1.500 1.500H9l-6-7zM11.500 9.500l5 5m0-5l-5 5" stroke-width="1.700"/></symbol>
+  </g>
+</svg>
+
+<div id="app">
+  <header id="bar" data-hide>
+    <button id="back" aria-label="Back"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#i-back"/></svg></button>
+  </header>
+
+  <main>
+  <section class="screen" id="welcome" data-pos="now">
+    <svg class="wall" aria-hidden="true"><use class="wl" href="#wall-a"/><use class="wd" href="#wall-b"/></svg>
+    <div class="shade"></div>
+    <svg id="hello" viewBox="0 0 370 176" role="img" aria-label="hello">
+      <path pathLength="1" stroke="#04206b" stroke-opacity=".28" stroke-width="19" d="M14 142C48 122 86 66 83 36C81 16 64 18 59 46C53 80 48 120 44 154C49 122 64 96 81 96C98 96 93 116 90 131C87 148 95 156 108 152C130 145 151 126 151 109C151 94 130 92 123 112C115 136 124 156 145 155C176 153 208 72 206 38C204 15 187 19 182 47C175 88 171 155 196 155C227 155 259 72 257 38C255 15 238 19 233 47C226 88 222 155 247 155C264 154 268 138 275 121C282 104 294 96 306 97C324 99 327 120 319 137C310 157 285 160 277 143C271 126 284 100 306 97C318 112 336 114 354 101"/>
+      <path pathLength="1" stroke="url(#ink)" stroke-width="15" d="M14 142C48 122 86 66 83 36C81 16 64 18 59 46C53 80 48 120 44 154C49 122 64 96 81 96C98 96 93 116 90 131C87 148 95 156 108 152C130 145 151 126 151 109C151 94 130 92 123 112C115 136 124 156 145 155C176 153 208 72 206 38C204 15 187 19 182 47C175 88 171 155 196 155C227 155 259 72 257 38C255 15 238 19 233 47C226 88 222 155 247 155C264 154 268 138 275 121C282 104 294 96 306 97C324 99 327 120 319 137C310 157 285 160 277 143C271 126 284 100 306 97C318 112 336 114 354 101"/>
+    </svg>
+    <h1 tabindex="-1">Welcome to GustLinux</h1>
+    <p class="sub">Set up your phone in a few steps. You don’t need internet.</p>
+    <button class="cta" data-next>Get Started</button>
+  </section>
+
+  <section class="screen" id="name" data-pos="after">
+    <svg class="glyph" viewBox="0 0 54 54" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M27 3a24 24 0 100 48 24 24 0 000-48zm0 10a8.500 8.500 0 110 17 8.500 8.500 0 010-17zm0 20.500c7 0 12.700 3 15.200 7.400a20.500 20.500 0 01-30.400 0c2.500-4.400 8.200-7.400 15.200-7.400z"/></svg>
+    <h1 tabindex="-1">What’s Your Name?</h1>
+    <p class="sub">Your phone shows this name.</p>
+    <input id="name-in" type="text" inputmode="none" maxlength="32" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Name" aria-label="Display name" aria-describedby="name-err">
+    <p class="err" id="name-err" role="alert"></p>
+    <button class="cta" data-next>Continue</button>
+    <div id="kb" class="tray kb" role="group" aria-label="Keyboard"></div>
+  </section>
+
+  <section class="screen" id="user" data-pos="after">
+    <svg class="glyph" viewBox="0 0 54 54" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M11 8h32a6 6 0 016 6v26a6 6 0 01-6 6H11a6 6 0 01-6-6V14a6 6 0 016-6zm3.600 10.400a2.200 2.200 0 000 3.200L20 27l-5.400 5.400a2.200 2.200 0 003.200 3.200l7-7a2.200 2.200 0 000-3.200l-7-7a2.200 2.200 0 00-3.200 0zM28 32.500a2.200 2.200 0 000 4.500h10a2.200 2.200 0 000-4.500z"/></svg>
+    <h1 tabindex="-1">Choose a Username</h1>
+    <p class="sub">You sign in with it in the terminal and over SSH, like <b>ssh <span id="user-ex"></span>@phone</b>.</p>
+    <input id="user-in" type="text" inputmode="none" maxlength="31" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="username" aria-label="Username" aria-describedby="user-err">
+    <p class="err" id="user-err" role="alert"></p>
+    <button class="cta" data-next>Continue</button>
+    <div id="user-kb" class="tray kb" role="group" aria-label="Keyboard"></div>
+  </section>
+
+  <section class="screen" id="look" data-pos="after">
+    <svg class="glyph" viewBox="0 0 54 54" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M27 3a24 24 0 100 48 24 24 0 000-48zm0 4.500v39a19.500 19.500 0 010-39z"/></svg>
+    <h1 tabindex="-1">Light or Dark</h1>
+    <p class="sub">You can change this later in Settings.</p>
+    <div class="looks" role="radiogroup" aria-label="Appearance">
+      <label class="look"><input type="radio" name="dark" value="0" checked>
+        <div class="phone" data-theme="light" aria-hidden="true"><svg class="wall"><use href="#wall-a"/></svg><b>9:30</b><u></u></div>
+        <span>Light</span>
+        <svg class="tick" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#i-tick"/></svg></label>
+      <label class="look"><input type="radio" name="dark" value="1">
+        <div class="phone" data-theme="dark" aria-hidden="true"><svg class="wall"><use href="#wall-b"/></svg><b>9:30</b><u></u></div>
+        <span>Dark</span>
+        <svg class="tick" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#i-tick"/></svg></label>
+    </div>
+    <button class="cta" data-next>Continue</button>
+  </section>
+
+  <section class="screen" id="time" data-pos="after">
+    <div class="body">
+      <svg class="glyph" viewBox="0 0 54 54" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M27 3a24 24 0 100 48 24 24 0 000-48zm2.200 10.500a2.200 2.200 0 00-4.400 0V27c0 .7.300 1.300.8 1.700l8 6.600a2.200 2.200 0 002.800-3.400L29.200 26z"/></svg>
+      <h1 tabindex="-1">Date &amp; Time</h1>
+      <p class="sub">Choose a clock style and a city in your time zone.</p>
+      <div class="seg" role="radiogroup" aria-label="Clock style">
+        <label><input type="radio" name="clock" value="0" checked><strong>1:30 PM</strong>12-hour</label>
+        <label><input type="radio" name="clock" value="1"><strong>13:30</strong>24-hour</label>
+      </div>
+      <div id="zones" class="list" role="radiogroup" aria-label="Time zone"></div>
+    </div>
+    <button class="cta" data-next>Continue</button>
+  </section>
+
+  <section class="screen" id="pin" data-pos="after">
+    <svg class="glyph" viewBox="0 0 54 54" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16 23v-7a11 11 0 0122 0v7h1a5 5 0 015 5v17a5 5 0 01-5 5H15a5 5 0 01-5-5V28a5 5 0 015-5zm4.500 0h13v-7a6.500 6.500 0 00-13 0z"/></svg>
+    <h1 tabindex="-1"></h1>
+    <p class="sub"></p>
+    <div class="dots" aria-hidden="true"></div><div class="field" aria-hidden="true"></div><p class="sr" role="status"></p>
+    <p class="err" role="alert"></p>
+    <button id="swap"></button>
+    <button class="cta" data-next>Continue</button>
+    <div class="tray pinpad" role="group" aria-label="PIN pad"></div>
+    <div class="tray kb secret" role="group" aria-label="Password keyboard"></div>
+  </section>
+
+  <section class="screen" id="confirm" data-pos="after">
+    <svg class="glyph" viewBox="0 0 54 54" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M16 23v-7a11 11 0 0122 0v7h1a5 5 0 015 5v17a5 5 0 01-5 5H15a5 5 0 01-5-5V28a5 5 0 015-5zm4.500 0h13v-7a6.500 6.500 0 00-13 0z"/></svg>
+    <h1 tabindex="-1"></h1>
+    <p class="sub"></p>
+    <div class="dots" aria-hidden="true"></div><div class="field" aria-hidden="true"></div><p class="sr" role="status"></p>
+    <p class="err" role="alert"></p>
+    <button class="cta" data-next>Continue</button>
+    <div class="tray pinpad" role="group" aria-label="PIN pad"></div>
+    <div class="tray kb secret" role="group" aria-label="Password keyboard"></div>
+  </section>
+
+  <section class="screen" id="review" data-pos="after">
+    <svg class="glyph" viewBox="0 0 54 54" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M27 3a24 24 0 100 48 24 24 0 000-48zm12 17.500a2.300 2.300 0 00-3.500-3L24 31l-5.700-5.800a2.300 2.300 0 00-3.300 3.200l7.500 7.600a2.300 2.300 0 003.400-.1z"/></svg>
+    <h1 tabindex="-1">Review Your Choices</h1>
+    <p class="sub">Tap anything you want to change.</p>
+    <div id="rows" class="list"></div>
+    <div id="note" role="alert"></div>
+    <button class="cta" id="finish"><span class="spin" aria-hidden="true"></span><span id="finish-label">Finish Setup</span></button>
+  </section>
+  </main>
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, root = document) => root.querySelector(s);
+const $$ = (s, root = document) => [...root.querySelectorAll(s)];
+
+const ZONES = [
+  ['Asia/Manila', 'Manila', 'Philippines, UTC+8'],
+  ['UTC', 'UTC', 'Universal time, UTC+0'],
+  ['Asia/Singapore', 'Singapore', 'Singapore, UTC+8'],
+  ['Asia/Tokyo', 'Tokyo', 'Japan, UTC+9'],
+  ['Asia/Kolkata', 'Kolkata', 'India, UTC+5:30'],
+  ['Europe/London', 'London', 'UK, UTC+0, summer +1'],
+  ['Europe/Berlin', 'Berlin', 'Germany, UTC+1, summer +2'],
+  ['America/New_York', 'New York', 'US Eastern, UTC−5, summer −4'],
+  ['America/Los_Angeles', 'Los Angeles', 'US Pacific, UTC−8, summer −7'],
+  ['Australia/Sydney', 'Sydney', 'Australia, UTC+10, summer +11'],
+];
+
+/* Names of the system, put in by gust-welcome */
+const TAKEN = [];
+
+/* ---------- State and navigation ---------- */
+const ORDER = ['welcome', 'name', 'user', 'look', 'time', 'pin', 'confirm', 'review'];
+const state = { name: '', user: '', dark: false, zone: 'Asia/Manila', clock24: false };
+/* pin holds the saved PIN or password; typing says which kind is being entered, saved which kind pin is. */
+let pin = '', draft = '', again = '', typing = 'PIN', saved = 'PIN';
+let at = 'welcome', editing = null, busy = false;
+const nameIn = $('#name-in'), userIn = $('#user-in'), note = $('#note'), finish = $('#finish');
+
+function show(id) {
+  at = id;
+  const n = ORDER.indexOf(id);
+  ORDER.forEach((s, i) => {
+    const el = document.getElementById(s);
+    el.dataset.pos = i < n ? 'before' : i > n ? 'after' : 'now';
+    el.inert = i !== n;
+  });
+  $('#bar').toggleAttribute('data-hide', !n);
+  $('#bar').removeAttribute('data-edge');
+  const page = document.getElementById(id);
+  page.scrollTop = 0;
+  $$('.err', page).forEach(e => { e.textContent = ''; });
+  $$('.cta[data-next]', page).forEach(b => {
+    b.textContent = id === 'welcome' ? 'Get Started' : editing && id !== 'pin' ? 'Save' : 'Continue';
+  });
+  if (id === 'name') {
+    nameIn.value = state.name; autoShift();
+    nameIn.focus({ preventScroll: true });
+    nameIn.setSelectionRange(nameIn.value.length, nameIn.value.length);
+  } else if (id === 'user') {
+    userIn.value = state.user || suggest(state.name); example();
+    userIn.focus({ preventScroll: true });
+    userIn.setSelectionRange(userIn.value.length, userIn.value.length);
+  } else $('h1', page).focus({ preventScroll: true });
+  if (id === 'pin') { draft = again = ''; setKind(typing); }
+  if (id === 'confirm') { again = ''; dots(); }
+  if (id === 'time') {
+    /* Not scrollIntoView: during the slide it would scroll the app sideways. */
+    const box = $('.body'), row = $('#zones :checked').parentElement;
+    box.scrollTop = 0;
+    box.scrollTop = row.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom + 16;
+  }
+  if (id === 'review') { draft = again = ''; typing = saved; tell(''); rows(); }
+}
+
+function sync() {
+  document.documentElement.dataset.theme = state.dark ? 'dark' : 'light';
+  $(`[name=dark][value="${+state.dark}"]`).checked = true;
+  $(`[name=clock][value="${+state.clock24}"]`).checked = true;
+  $(`[name=zone][value="${state.zone}"]`).checked = true;
+}
+
+function back() {
+  if (busy || at === 'welcome') return;
+  if (at === 'confirm') return show('pin');
+  if (editing) { Object.assign(state, editing); editing = null; sync(); return show('review'); }
+  show(at === 'review' ? 'pin' : ORDER[ORDER.indexOf(at) - 1]);
+}
+
+function next() {
+  if (at === 'name') {
+    const v = nameIn.value.trim();
+    const why = !v ? 'Enter a name to continue.'
+      : !/^[A-Za-z0-9 '.\-]{1,32}$/.test(v) ? 'Use only A–Z letters, numbers, spaces, apostrophes, periods and hyphens.'
+      : !/[A-Za-z]/.test(v) ? 'Include at least one letter.' : '';
+    if (why) { $('#name-err').textContent = why; nameIn.focus({ preventScroll: true }); return; }
+    state.name = v;
+  }
+  if (at === 'user') {
+    const v = userIn.value;
+    const why = !v ? 'Enter a username to continue.'
+      : !/^[a-z]/.test(v) ? 'Start with a letter.'
+      : !/^[a-z0-9_-]{1,31}$/.test(v) ? 'Use only a–z, numbers, hyphens and underscores.'
+      : TAKEN.includes(v) ? 'The system already uses this name. Choose another one.' : '';
+    if (why) { $('#user-err').textContent = why; userIn.focus({ preventScroll: true }); return; }
+    state.user = v;
+  }
+  if (at === 'pin') {
+    const pw = typing === 'password';
+    if (draft.length < (pw ? 8 : 6)) return refuse(pw ? 'Use at least 8 characters.' : 'Use at least 6 digits.');
+    if (/^(.)\1+$/.test(draft)) { draft = ''; return refuse(`Use at least two different ${pw ? 'characters' : 'digits'}.`); }
+    return show('confirm');
+  }
+  if (at === 'confirm') {
+    if (!again) return refuse(`Enter your ${typing} again.`);
+    if (again !== draft) { again = ''; return refuse(`Those ${typing}s don’t match. Try again.`); }
+    pin = draft; saved = typing; editing = null;
+    return show('review');
+  }
+  if (editing) { editing = null; return show('review'); }
+  show(ORDER[ORDER.indexOf(at) + 1]);
+}
+$('.body').addEventListener('scroll', e => $('#bar').toggleAttribute('data-edge', at === 'time' && e.target.scrollTop > 6), { passive: true });
+$$('[data-next]').forEach(b => b.addEventListener('click', next));
+$('#back').addEventListener('click', back);
+
+/* ---------- On-screen keys ----------
+   A cancelled touchstart never becomes a click, so each tap counts exactly once
+   and quick two-thumb typing is not lost. Mouse and assistive tools use click. */
+let repeat = 0;
+const stopRepeat = () => { clearTimeout(repeat); repeat = 0; };
+function pressable(box, act) {
+  const keyOf = e => e.target.closest('.key');
+  const hold = k => {
+    stopRepeat();
+    if (k !== 'del') return;
+    const again = () => { act('del'); repeat = setTimeout(again, 70); };
+    repeat = setTimeout(again, 450);
+  };
+  box.addEventListener('touchstart', e => {
+    const b = keyOf(e);
+    if (!b || !e.cancelable) return;
+    e.preventDefault(); b.classList.add('down'); hold(b.dataset.k); act(b.dataset.k);
+  }, { passive: false });
+  for (const t of ['touchend', 'touchcancel'])
+    box.addEventListener(t, e => { keyOf(e)?.classList.remove('down'); stopRepeat(); });
+  box.addEventListener('mousedown', e => { e.preventDefault(); const b = keyOf(e); if (b) hold(b.dataset.k); });
+  box.addEventListener('click', e => { const b = keyOf(e); if (b) act(b.dataset.k); });
+}
+addEventListener('mouseup', stopRepeat);
+addEventListener('blur', stopRepeat);
+
+function key(k, cls = '', label = '', html = '') {
+  const b = document.createElement('button');
+  b.className = 'key ' + cls; b.dataset.k = k; b.type = 'button';
+  if (label) b.setAttribute('aria-label', label);
+  if (html) b.innerHTML = html; else b.textContent = k;
+  return b;
+}
+const icon = id => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><use href="#${id}"/></svg>`;
+const DEL = icon('i-del');
+const LETTERS = ['', '', 'ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQRS', 'TUV', 'WXYZ'];
+
+/* Letter keyboard. The secret one adds a symbol layer and shows no key pop-ups; the plain one has what a username may have. */
+function keyboard(box, secret, type, plain = false) {
+  const pop = secret ? '' : ' pop';
+  const row = (layer, ...keys) => {
+    const d = document.createElement('div');
+    d.className = layer; d.append(...keys); box.append(d);
+  };
+  const keys = (chars, cls) => [...chars].map(c => key(c, cls + pop));
+  const del = () => key('del', 'alt wide', 'Delete', DEL);
+  const shift = key('shift', 'alt wide shift', 'Shift', '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4l7.500 8H15v5H9v-5H4.500z"/><path class="lock" d="M9 20.500h6"/></svg>');
+  row('', ...keys('1234567890', 'num'));
+  row('abc', ...keys('qwertyuiop', 'let'));
+  row('abc', ...keys('asdfghjkl', 'let'));
+  row('abc', shift, ...keys('zxcvbnm', 'let'), del());
+  if (secret) {
+    row('abc', key('layer', 'alt wide mode', 'Symbols', '#+='), key(' ', 'space long', 'Space', 'space'), key('.', 'alt wide', 'Period'));
+    row('sym', ...keys('!@#$%^&*()', ''));
+    row('sym', ...keys('-_=+[]{}\\|', ''));
+    row('sym', ...keys(';:\'",.?', ''), del());
+    row('sym', key('layer', 'alt wide mode', 'Letters', 'abc'), ...keys('<>/~`', ''), key(' ', 'space short', 'Space', 'space'));
+  } else if (plain) row('abc', key('-', 'alt wide', 'Hyphen'), key('_', 'space', 'Underscore'));
+  else row('abc', key("'", 'alt wide', 'Apostrophe'), key('-', 'alt wide', 'Hyphen'), key(' ', 'space', 'Space', 'space'), key('.', 'alt wide', 'Period'));
+
+  let shiftAt = 0;
+  const setShift = mode => {
+    box.dataset.shift = mode;
+    shift.setAttribute('aria-pressed', mode !== 'off');
+    shift.setAttribute('aria-label', mode === 'lock' ? 'Caps lock' : 'Shift');
+  };
+  const reset = () => { box.dataset.layer = 'abc'; setShift('off'); };
+  pressable(box, k => {
+    const mode = box.dataset.shift;
+    if (k === 'shift') {
+      const now = performance.now();
+      setShift(mode === 'lock' ? 'off' : now - shiftAt < 350 ? 'lock' : mode === 'once' ? 'off' : 'once');
+      shiftAt = now;
+    } else if (k === 'layer') box.dataset.layer = box.dataset.layer === 'abc' ? 'sym' : 'abc';
+    else {
+      const letter = /^[a-z]$/.test(k);
+      if (letter && mode === 'once') setShift('off');
+      type(letter && mode !== 'off' ? k.toUpperCase() : k);
+    }
+  });
+  reset();
+  return { setShift, reset };
+}
+
+/* Name */
+const kb = $('#kb');
+const nameKeys = keyboard(kb, false, k => {
+  if (document.activeElement === document.body) nameIn.focus({ preventScroll: true });
+  let from = nameIn.selectionStart;
+  const to = nameIn.selectionEnd;
+  if (k === 'del') {
+    if (from === to) from = Math.max(0, from - 1);
+    nameIn.setRangeText('', from, to, 'end');
+  } else {
+    if (nameIn.value.length - (to - from) >= 32) { $('#name-err').textContent = 'Names can be up to 32 characters.'; return; }
+    nameIn.setRangeText(k, from, to, 'end');
+  }
+  if (nameIn.selectionEnd === nameIn.value.length) nameIn.scrollLeft = nameIn.scrollWidth;
+  $('#name-err').textContent = '';
+  autoShift();
+});
+nameIn.addEventListener('input', () => { $('#name-err').textContent = ''; autoShift(); });
+function autoShift() {
+  if (kb.dataset.shift === 'lock') return;
+  const before = nameIn.value.slice(0, nameIn.selectionStart);
+  nameKeys.setShift(!before || before.endsWith(' ') ? 'once' : 'off');
+}
+
+/* Username: the first word of the name, until something else is typed */
+function suggest(name) {
+  const v = name.toLowerCase().split(/[^a-z0-9]+/).find(w => /^[a-z]/.test(w)) || '';
+  return TAKEN.includes(v) ? '' : v.slice(0, 31);
+}
+function example() { $('#user-ex').textContent = userIn.value || 'name'; $('#user-err').textContent = ''; }
+keyboard($('#user-kb'), false, k => {
+  if (document.activeElement === document.body) userIn.focus({ preventScroll: true });
+  let from = userIn.selectionStart;
+  const to = userIn.selectionEnd;
+  if (k === 'del') {
+    if (from === to) from = Math.max(0, from - 1);
+    userIn.setRangeText('', from, to, 'end');
+  } else if (userIn.value.length - (to - from) < 31) userIn.setRangeText(k.toLowerCase(), from, to, 'end');
+  example();
+}, true);
+userIn.addEventListener('input', () => {
+  const at = userIn.selectionStart, v = userIn.value.toLowerCase();
+  if (v !== userIn.value) { userIn.value = v; userIn.setSelectionRange(at, at); }
+  example();
+});
+
+/* PIN or password */
+const secretKeys = $$('.kb.secret').map(box => keyboard(box, true, secretKey));
+function setKind(kind) {
+  typing = kind;
+  const pw = kind === 'password', title = pw ? 'Password' : 'PIN';
+  $('#app').toggleAttribute('data-pw', pw);
+  $('#pin h1').textContent = `Create a ${title}`;
+  $('#pin .sub').textContent = `It unlocks your phone and works with sudo. Use ${pw ? 'at least 8 characters' : '6 to 12 digits'}.`;
+  $('#confirm h1').textContent = `Verify Your ${title}`;
+  $('#confirm .sub').textContent = `Enter the same ${kind} again. Go back to choose a different one.`;
+  $('#swap').textContent = pw ? 'Use a PIN Instead' : 'Use a Password Instead';
+  secretKeys.forEach(k => k.reset());
+  dots();
+}
+$('#swap').addEventListener('click', () => {
+  draft = ''; $('#pin .err').textContent = '';
+  setKind(typing === 'PIN' ? 'password' : 'PIN');
+});
+function dots() {
+  const page = document.getElementById(at), n = (at === 'pin' ? draft : again).length;
+  if (typing === 'password') {
+    const field = $('.field', page);
+    field.innerHTML = `<b>${'•'.repeat(n)}</b><i></i>${n ? '' : '<span>Password</span>'}`;
+    field.scrollLeft = field.scrollWidth;
+    $('[role=status]', page).textContent = n ? `${n} character${n > 1 ? 's' : ''} entered` : '';
+    return;
+  }
+  const box = $('.dots', page);
+  while (box.children.length < Math.max(6, n)) box.append(document.createElement('i'));
+  while (box.children.length > Math.max(6, n)) box.lastChild.remove();
+  [...box.children].forEach((d, i) => d.classList.toggle('on', i < n));
+  $('[role=status]', page).textContent = n ? `${n} digit${n > 1 ? 's' : ''} entered` : '';
+}
+function refuse(why) {
+  const page = document.getElementById(at), box = $(typing === 'password' ? '.field' : '.dots', page);
+  dots();
+  $('.err', page).textContent = why;
+  box.classList.remove('no'); void box.offsetWidth; box.classList.add('no');
+}
+function secretKey(k) {
+  if (at !== 'pin' && at !== 'confirm') return;
+  const old = at === 'pin' ? draft : again, pw = typing === 'password';
+  if (k !== 'del' && old.length >= (pw ? 64 : 12)) {
+    $('.err', document.getElementById(at)).textContent = pw ? 'Passwords can be up to 64 characters.' : 'PINs can be up to 12 digits.';
+    return;
+  }
+  const now = k === 'del' ? old.slice(0, -1) : old + k;
+  if (at === 'pin') draft = now; else again = now;
+  $('.err', document.getElementById(at)).textContent = '';
+  dots();
+}
+$$('.pinpad').forEach(pad => {
+  pad.append(...[...'1234567890'].map(d => key(d, '', d, `${d}<small>${LETTERS[d]}</small>`)), key('del', 'alt', 'Delete', DEL));
+  pressable(pad, secretKey);
+});
+
+/* A connected hardware keyboard works too. */
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.altKey || e.metaKey) return;
+  if (e.key === 'Escape') back();
+  else if ((at === 'name' || at === 'user') && e.key === 'Enter' && (e.target === nameIn || e.target === userIn)) next();
+  else if (at === 'pin' || at === 'confirm') {
+    const onButton = e.target.closest('button');
+    if (e.key === 'Backspace') secretKey('del');
+    else if (e.key === 'Enter') { if (!onButton) next(); }
+    else if (e.key === ' ' && onButton) return;
+    else if ((typing === 'password' ? /^[ -~]$/ : /^\d$/).test(e.key)) secretKey(e.key);
+  }
+});
+addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- Choices ---------- */
+$('#zones').append(...ZONES.map(([id, city, info]) => {
+  const l = document.createElement('label');
+  l.className = 'zone';
+  l.innerHTML = `<input type="radio" name="zone" value="${id}"><span>${city}<small>${info}</small></span>${icon('i-tick')}`;
+  return l;
+}));
+addEventListener('change', e => {
+  const { name, value } = e.target;
+  if (name === 'dark') { state.dark = value === '1'; sync(); }
+  if (name === 'clock') state.clock24 = value === '1';
+  if (name === 'zone') state.zone = value;
+});
+
+/* ---------- Review and finish ---------- */
+function rows() {
+  $('#rows').replaceChildren(...[
+    ['name', 'Name', state.name],
+    ['user', 'Username', state.user],
+    ['look', 'Appearance', state.dark ? 'Dark' : 'Light'],
+    ['time', 'Time', `${ZONES.find(z => z[0] === state.zone)[1]}, ${state.clock24 ? '24-hour' : '12-hour'}`],
+    ['pin', saved === 'PIN' ? 'PIN' : 'Password', 'Created'],
+  ].map(([id, label, value]) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.innerHTML = '<span></span><strong></strong>' + icon('i-next');
+    $('span', b).textContent = label; $('strong', b).textContent = value;
+    b.addEventListener('click', () => { editing = { ...state }; show(id); });
+    return b;
+  }));
+}
+function tell(title, text = '', bad = false) {
+  note.replaceChildren(); note.classList.toggle('bad', bad);
+  if (!title) return;
+  const t = document.createElement('strong'); t.textContent = title;
+  note.append(t, text);
+  $('#review').scrollTop = $('#review').scrollHeight;
+}
+function setBusy(on) {
+  busy = finish.disabled = $('#back').disabled = on;
+  $$('#rows button').forEach(b => { b.disabled = on; });
+  $('#finish-label').textContent = on ? 'Setting Up…' : 'Finish Setup';
+}
+window.setupFailed = () => {
+  setBusy(false);
+  if (at !== 'review') { editing = null; show('review'); }
+  tell('Setup didn’t finish', 'Your choices are still here. Try again.', true);
+  $('#finish-label').textContent = 'Try Again';
+};
+finish.addEventListener('click', () => {
+  if (busy) return;
+  const host = window.webkit?.messageHandlers?.setup;
+  if (!host) {
+    tell('This is only a preview', 'Nothing was saved or changed. Setup can only finish on the phone itself.');
+    return;
+  }
+  tell(''); setBusy(true);
+  try {
+    window.webkit.messageHandlers.setup.postMessage(JSON.stringify({ name: state.name, user: state.user, pin, dark: state.dark, zone: state.zone, clock24: state.clock24 }));
+  } catch { window.setupFailed(); }
+});
+
+sync(); show('welcome');
+})();
+</script>
+</body>
+</html>

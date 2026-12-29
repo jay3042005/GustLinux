@@ -1,6 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=HomeLinux
-GenericName=Home server, Homedroid, AdGuard, Immich, modules
-Icon=phone-server
-Exec=qs -c phone ipc call phone server ""

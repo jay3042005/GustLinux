@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.gnome.Nautilus
+# Without portals: the portal waits for this program (it is the file picker), and this one would wait 25 s for the portal.
+Exec=/usr/bin/env GDK_DEBUG=no-portals ADW_DISABLE_PORTAL=1 GTK_USE_PORTAL=0 GIO_USE_PORTALS=0 /usr/bin/nautilus --gapplication-service

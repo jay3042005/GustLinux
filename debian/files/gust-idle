@@ -1,0 +1,10 @@
+#!/bin/bash
+# Switches idle processor cores off (gust_idle.ko). If the phone hangs in the first minute, the
+# mark stays behind and the next start leaves it out; "rm /var/lib/gust-idle-trying" tries again.
+[ -d /sys/module/gust_idle ] && exit 0
+at=$(awk '$3 == "psci_cpu_suspend_enter" { print $1 }' /proc/kallsyms)
+[ -n "$at" ] || { echo "psci_cpu_suspend_enter not found" >&2; exit 1; }
+touch /var/lib/gust-idle-trying; sync
+modprobe gust_idle enter=0x$at || { rm /var/lib/gust-idle-trying; exit 1; }
+sleep 60
+rm /var/lib/gust-idle-trying; sync

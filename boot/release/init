@@ -1,0 +1,51 @@
+#!/bin/sh
+# POCO C65 first test: log on the screen, root shell over USB serial. Mounts no storage.
+export PATH=/bin:/sbin
+/bin/busybox mkdir -p /bin /sbin /usr/bin /usr/sbin
+/bin/busybox --install -s
+mkdir -p /dev /proc /sys /tmp
+mount -t devtmpfs dev /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t configfs none /sys/kernel/config
+say() { echo "gust: $*" > /dev/kmsg; }
+say "init started"
+
+G=/sys/kernel/config/usb_gadget/g1
+mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409 $G/functions/acm.usb0
+echo 0x1d6b > $G/idVendor
+echo 0x0104 > $G/idProduct
+echo gust0001 > $G/strings/0x409/serialnumber
+echo "POCO C65 Linux" > $G/strings/0x409/product
+echo acm > $G/configs/c.1/strings/0x409/configuration
+ln -s $G/functions/acm.usb0 $G/configs/c.1/acm.usb0
+
+i=0
+until [ -n "$(ls /sys/class/udc)" ] || [ $i -ge 30 ]; do sleep 1; i=$((i + 1)); done
+UDC=$(ls /sys/class/udc | head -n 1)
+[ -n "$UDC" ] && echo "$UDC" > $G/UDC
+say "usb controller: ${UDC:-none}"
+for f in /sys/class/graphics/fb0/blank; do [ -e $f ] && echo 0 > $f; done
+for d in /sys/class/drm/card*-*; do [ -e $d/status ] && say "${d##*/}: $(cat $d/status) $(cat $d/enabled)"; done
+for m in core spi; do insmod /lib/modules/novatek-nvt-ts-$m.ko; done
+grep -q "spi0.0" /proc/bus/input/devices && say "touch: ok" || say "touch: FAILED"
+# Arch on userdata, only if it is our own file system. Its charge-guard.service takes over the guard.
+R=/dev/mmcblk0p59
+if grep -q "^PARTNAME=userdata$" /sys/class/block/mmcblk0p59/uevent && blkid $R | grep -q 'LABEL="gustroot"'; then
+	mkdir -p /new
+	if mount -t ext4 -o noatime $R /new && [ -x /new/usr/lib/systemd/systemd ]; then
+		say "starting Arch"
+		umount /sys/kernel/config /sys /proc
+		mount -o move /dev /new/dev
+		exec switch_root /new /usr/lib/systemd/systemd
+	fi
+	umount /new
+fi
+say "no Arch found, staying in the USB shell"
+while true; do charge-guard; sleep 1; done &
+say "LINUX IS RUNNING ON THE POCO C65"
+
+while true; do
+	[ -c /dev/ttyGS0 ] && setsid sh -c 'exec sh -i </dev/ttyGS0 >/dev/ttyGS0 2>&1'
+	sleep 1
+done

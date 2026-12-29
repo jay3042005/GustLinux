@@ -1,0 +1,8 @@
+/out/
+/firmware/
+/release/
+__pycache__/
+*.simg
+*.img
+install-log.txt
+platform-tools/

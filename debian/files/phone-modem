@@ -1,0 +1,1025 @@
+#!/usr/bin/env python3
+"""The modem's host side: starts it and answers what it asks while it runs.
+
+  phone-modem run          power the modem on and serve it (phone-modem.service)
+  phone-modem status       SIM, network and signal in words
+  phone-modem texts        the text messages
+  phone-modem app          for the Messages app and the phone's interface, see app()
+  phone-modem at 'AT+CSQ'  send one AT command through the running service
+
+The modem keeps its settings (identity, radio calibration) in files. They live in
+/var/lib/phone-modem as COPIES of Android's nvdata/protect1/protect2/nvcfg partitions;
+the partitions themselves are never touched. Protocols: Xiaomi's ccci_mdinit and eccci.
+"""
+import fnmatch, json, mmap, os, pwd, queue, re, select, shutil, signal, socket, sqlite3, stat, struct, subprocess, sys, threading, time
+
+sys.path.insert(0, "/usr/local/lib/phone-modem")
+from phone_texts import Store, clean_number, cost, decode, encode, key  # noqa: E402
+
+DEV, SYS, SOCK, DATA = "/dev/gust-modem", "/sys/bus/platform/drivers/gust-modem", "/run/phone-modem.sock", "/var/lib/phone-modem"
+TRYING = "/var/lib/phone-modem-trying"                  # left behind if the phone freezes, see phone-modem.service
+SETTINGS = DATA + "/settings.json"
+# The networks' names for their internet access points; "internet" is what most use.
+APNS = {"51502": "internet.globe.com.ph", "51566": "internet.dito.ph"}
+DRIVES = {"Z": "nvdata/md", "X": "protect1/md", "Y": "protect2/md", "W": "firmware", "V": "nvdata/md_cmn",
+          "U": "mdlpm", "T": "mdota", "S": "nvcfg", "R": "etc-md", "Q": "vendor_de/md"}
+u32 = struct.Struct("<I")
+VERBOSE = os.environ.get("MODEM_DEBUG")
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def debug(*a):
+    if VERBOSE:
+        log(*a)
+
+
+def num(v):
+    return u32.pack(v & 0xFFFFFFFF)
+
+
+def word(b, i=0):
+    return u32.unpack_from(b, i * 4)[0] if len(b) >= i * 4 + 4 else 0
+
+
+def sword(b, i=0):
+    v = word(b, i)
+    return v - (1 << 32) if v >> 31 else v
+
+
+class FsError(Exception):
+    pass
+
+
+def errno_code(e):
+    return {2: -9, 13: -16, 24: -5}.get(e.errno, -18)
+
+
+class Files:
+    """The modem's file system: handles, DOS-style results."""
+
+    def __init__(self):
+        self.h = {}
+        self.ops = {
+            0x1001: self.open_, 0x1002: self.seek, 0x1003: self.read, 0x1004: self.write, 0x1005: self.close,
+            0x1006: self.closeall, 0x1007: self.mkdir, 0x1008: self.rmdir, 0x1009: self.fsize, 0x100A: self.folder,
+            0x100B: self.rename, 0x100C: self.move, 0x100D: self.count, 0x100E: self.disk, 0x100F: self.delete,
+            0x1010: self.attrs, 0x1011: self.openhint, 0x1012: self.first, 0x1013: self.next, 0x1014: self.close,
+            0x1015: lambda a: 0, 0x1016: lambda a: 1, 0x1017: self.shutdown, 0x1018: self.xdelete,
+            0x1019: lambda a: 0, 0x101A: lambda a: 0x5A if word(a[0]) == 4 else -2, 0x101B: lambda a: 4096,
+            0x101C: lambda a: 0, 0x101D: lambda a: -12, 0x101E: lambda a: [num(-12), b""],
+            0x101F: lambda a: [num(-12), num(0)], 0x1020: lambda a: -12, 0x1021: lambda a: 0,
+            0x1022: self.cread, 0x1023: lambda a: -2, 0x1024: self.cwrite, 0x1025: self.detail,
+        }
+
+    # names
+    def path(self, raw):
+        s = raw.decode("utf-16-le", "replace").split("\0")[0].replace("\\", "/")
+        if ".." in s or s[1:2] != ":":
+            raise FsError(-2)
+        d = DRIVES.get(s[0].upper())
+        if not d:
+            raise FsError(-19)
+        return os.path.join(DATA, d, s[2:].lstrip("/"))
+
+    def new(self, obj):
+        for n in range(1, 129):
+            if n not in self.h:
+                self.h[n] = obj
+                return n
+        raise FsError(-5)
+
+    def fd(self, h):
+        if not isinstance(self.h.get(h), int):
+            raise FsError(-10)
+        return self.h[h]
+
+    # files
+    def do_open(self, p, flags):
+        mode = os.O_RDONLY if flags & 0x100 else os.O_RDWR
+        if flags & 0x20000:
+            mode |= os.O_CREAT | os.O_TRUNC
+        elif flags & 0x10000:
+            mode |= os.O_CREAT
+        fd = os.open(p, mode | os.O_CLOEXEC, 0o660)     # a folder opens too, read-only: the modem checks them this way
+        try:
+            return self.new(fd)
+        except FsError:
+            os.close(fd)
+            raise
+
+    def do_write(self, h, data):
+        fd, n = self.fd(h), 0
+        while n < len(data):
+            n += os.write(fd, data[n:])
+        return n
+
+    def open_(self, a):
+        return self.do_open(self.path(a[0]), word(a[1]))
+
+    def openhint(self, a):
+        return [num(self.open_(a)), bytes(8)]
+
+    def seek(self, a):
+        return os.lseek(self.fd(word(a[0])), sword(a[1]), word(a[2]))
+
+    def read(self, a):
+        d = os.read(self.fd(word(a[0])), min(word(a[1]), 0x3F00))
+        return [num(0), num(len(d)), d]
+
+    def write(self, a):
+        return [num(0), num(self.do_write(word(a[0]), a[1][:word(a[2])]))]
+
+    def close(self, a):
+        obj = self.h.pop(word(a[0]), None)
+        if obj is None:
+            return -10
+        if isinstance(obj, int):
+            os.close(obj)
+        return 0
+
+    def closeall(self, a=None):
+        for obj in self.h.values():
+            if isinstance(obj, int):
+                os.close(obj)
+        self.h.clear()
+        return 0
+
+    def shutdown(self, a):
+        self.closeall()
+        os.sync()
+        return []
+
+    def fsize(self, a):
+        return [num(0), num(os.fstat(self.fd(word(a[0]))).st_size)]
+
+    def rename(self, a):
+        os.rename(self.path(a[0]), self.path(a[1]))
+        return 0
+
+    def move(self, a):
+        shutil.move(self.path(a[0]), self.path(a[1]))
+        return 0
+
+    def delete(self, a):
+        os.unlink(self.path(a[0]))
+        return 0
+
+    def xdelete(self, a):
+        p, n = self.path(a[0]), 0
+        folder = os.path.dirname(p)
+        for e in fnmatch.filter(os.listdir(folder), os.path.basename(p) or "*"):
+            f = os.path.join(folder, e)
+            if os.path.isdir(f):
+                if word(a[1]) & 0x4000:
+                    shutil.rmtree(f)
+                    n += 1
+            else:
+                os.unlink(f)
+                n += 1
+        return n
+
+    # folders
+    def mkdir(self, a):
+        os.makedirs(self.path(a[0]), 0o770, exist_ok=True)
+        return 0
+
+    def rmdir(self, a):
+        os.rmdir(self.path(a[0]))
+        return 0
+
+    def folder(self, a):
+        p = self.path(a[0]).rstrip("*").rstrip("/")
+        return sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(p) for f in fs)
+
+    def count(self, a):
+        return sum(len(fs) for _, _, fs in os.walk(self.path(a[0])))
+
+    def disk(self, a):
+        s = os.statvfs(DATA)
+        d = bytearray(0x54)
+        for off, v in ((0x30, 0x200), (0x34, s.f_bsize >> 9), (0x38, min(s.f_blocks, 0x7FFFFFF)), (0x3C, min(s.f_bavail, 0x7FFFFFF)), (0x40, 0x200)):
+            u32.pack_into(d, off, v)
+        return [num(0), bytes(d)]
+
+    def attr(self, p):
+        st = os.stat(p)
+        return (0x10 if stat.S_ISDIR(st.st_mode) else 0) | (0 if st.st_mode & stat.S_IWUSR else 1)
+
+    def attrs(self, a):
+        return self.attr(self.path(a[0]))
+
+    def detail(self, a):
+        s = os.stat(self.path(a[0]))
+        return [num(0), struct.pack("<QQQ", int(s.st_mtime), int(s.st_atime), int(s.st_ctime))]
+
+    def entry(self, p, limit):
+        s, d = os.stat(p), bytearray(0x34)
+        d[0x0B] = self.attr(p)
+        for off, t in ((0x0E, s.st_ctime), (0x16, s.st_mtime)):
+            t = time.localtime(t)
+            u32.pack_into(d, off, ((t.tm_year - 1980) << 25 | t.tm_mon << 21 | t.tm_mday << 16
+                                   | t.tm_hour << 11 | t.tm_min << 5 | t.tm_sec // 2) & 0xFFFFFFFF)
+        u32.pack_into(d, 0x1C, min(s.st_size, 0xFFFFFFFF))
+        name = (os.path.basename(p) + "\0").encode("utf-16-le")
+        return bytes(d), name if len(name) <= limit else b""
+
+    def search(self, h, limit, result=0):
+        try:
+            p = next(self.h[h])
+        except StopIteration:
+            return None
+        return [num(result)] + list(self.entry(p, limit))
+
+    def first(self, a):
+        p, want, mask, limit = self.path(a[0]), a[1][0], a[2][0], word(a[3])
+        folder, pat = os.path.split(p)
+
+        def walk():
+            for e in sorted(os.listdir(folder)):
+                f = os.path.join(folder, e)
+                at = self.attr(f)
+                if fnmatch.fnmatchcase(e, pat.replace("*.*", "*") or "*") and not want & ~at and not at & mask:
+                    yield f
+        os.stat(folder)
+        h = self.new(walk())
+        r = self.search(h, limit, h)
+        if r is None:
+            del self.h[h]
+            return [num(-6), bytes(0x34), b""]
+        return r
+
+    def next(self, a):
+        h = word(a[0])
+        if not hasattr(self.h.get(h), "send"):
+            raise FsError(-10)
+        return self.search(h, word(a[1])) or [num(-6), bytes(0x34), b""]
+
+    # several steps in one request
+    def cread(self, a):
+        w = [word(a[1], i) for i in range(12)]
+        done, err, size, data, ret, h = 0, 0, 0, b"", 0, None
+        try:
+            if not w[0] & 1:
+                raise FsError(-2)
+            step = -1
+            h = self.do_open(self.path(a[0]), w[3])
+            done = 1
+            if w[0] & 2:
+                step, size = -2, os.fstat(self.h[h]).st_size
+                done |= 2
+            if w[0] & 4:
+                step = -3
+                os.lseek(self.h[h], sword(a[1], 5), w[6])
+                done |= 4
+            if w[0] & 8:
+                step, data = -4, os.read(self.h[h], min(w[8], 0x3F00))
+                done |= 8
+            done |= w[0] & 0x10
+            ret = 0 if w[0] & 0x10 else -6
+        except FsError as e:
+            err, ret = e.args[0], -1 if w[0] & 1 else -7
+        except OSError as e:
+            err, ret = errno_code(e), step
+        if h:
+            self.close([num(h)])
+        return [num(done) + num(err), num(size), num(len(data)), data]
+
+    def cwrite(self, a):
+        w = [word(a[1], i) for i in range(12)]
+        h, done, err, n = sword(a[1], 8), 0, 0, 0
+        try:
+            if h < 0:
+                if not w[0] & 1:
+                    raise FsError(-2)
+                h = self.do_open(self.path(a[0]), w[3])
+                done = 1
+            if w[0] & 4:
+                os.lseek(self.fd(h), sword(a[1], 4), w[5])
+                done |= 4
+            if w[0] & 0x20:
+                n = self.do_write(h, a[2][:w[7]])
+                done |= 0x20
+            if w[0] & 0x10:
+                self.close([num(h)])
+                done |= 0x10
+        except (FsError, OSError) as e:
+            err = e.args[0] if isinstance(e, FsError) else errno_code(e)
+            if h > 0:
+                self.close([num(h)])
+        return [num(done) + num(err), num(h), num(n)]
+
+    def call(self, op, args):
+        f = self.ops.get(op)
+        try:
+            r = f(args) if f else -2
+        except FsError as e:
+            r = e.args[0]
+        except OSError as e:
+            r = errno_code(e)
+        except (IndexError, struct.error):
+            r = -2
+        name = args[0].decode("utf-16-le", "replace").split("\0")[0] if args and args[0][2:4] == b":\0" else [word(x) for x in args[:3] if len(x) == 4]
+        debug(f"file {op:04x} {name} -> {r if isinstance(r, int) else [x[:8].hex() if len(x) < 9 else len(x) for x in r]}")
+        return r if isinstance(r, list) else [num(r)]
+
+
+class Calls:
+    """Questions about the board: pins, the RF board id, SIM slot switches."""
+
+    PINS = {"GPIO_FDD_Band_Support_Detection_1": 12, "GPIO_FDD_Band_Support_Detection_2": 158,
+            "GPIO_FDD_Band_Support_Detection_3": 21, "GPIO_FDD_Band_Support_Detection_4": 23,
+            "GPIO_FDD_Band_Support_Detection_5": 24, "GPIO_FDD_Band_Support_Detection_6": 22,
+            "GPIO_SIM1_HOT_PLUG": 47, "GPIO_SIM2_HOT_PLUG": 46, "GPIO_SIM1_SCLK": 172, "GPIO_SIM1_SRST": 173,
+            "GPIO_SIM1_SIO": 174, "GPIO_SIM2_SIO": 155, "GPIO_SIM2_SRST": 156, "GPIO_SIM2_SCLK": 157}
+    # line, debounce in ms, polarity, edge, socket type, dedicated, source pin
+    SLOTS = {"MD1_SIM1_HOT_PLUG_EINT": (0, 10, 0, 0, 0, 0, 1), "MD1_SIM2_HOT_PLUG_EINT": (1, 10, 0, 0, 0, 0, 2)}
+    ADC = 2
+    # what Android on this phone answers
+    PROPS = {"ro.product.device": "gust", "ro.boot.hwlevel": "MP", "ro.product.marketname": "POCO C65",
+             "ro.product.manufacturer": "Xiaomi", "ro.product.vendor.brand": "POCO",
+             "ro.product.mod_device": "gust_p_global", "ro.build.version.release": "13",
+             "ro.product.build.version.release": "13", "ro.build.version.incremental": "V816.0.5.0.UGPMIXM"}
+
+    def __init__(self):
+        fd = os.open("/dev/mem", os.O_RDONLY | os.O_SYNC | os.O_CLOEXEC)
+        self.gpio = mmap.mmap(fd, 4096, mmap.MAP_SHARED, mmap.PROT_READ, offset=0x10005000)
+        os.close(fd)
+        self.adc = 0
+        for d in os.listdir("/sys/bus/iio/devices"):
+            p = f"/sys/bus/iio/devices/{d}/in_voltage{self.ADC}_input"
+            if os.path.exists(p):
+                self.adc = round(int(open(p).read()) * 4096 / 1500)
+
+    def pin(self, n):
+        return u32.unpack_from(self.gpio, 0x200 + n // 32 * 16)[0] >> n % 32 & 1 if n < 180 else 0
+
+    def board(self, d):
+        """Pin numbers, pin levels and the board id voltage in one go; 3 or 10 pins."""
+        n, wide = (3, False) if len(d) == 2 + 3 * 38 + 41 else (10, True)
+        want, valid = struct.unpack_from("<HH" if wide else "<BB", d)
+        off = 4 if wide else 2
+        names = [d[off + i * 34:off + i * 34 + 34].split(b"\0")[0].decode("ascii", "replace") for i in range(n)]
+        nums = struct.unpack_from(f"<{n}I", d, off + n * 34)
+        times = u32.unpack_from(d, off + n * 38 + 37)[0]
+        fail = 0x0F0F0F0F
+        pins, vals, adc, total = [fail] * n, [fail] * n, fail, fail
+        for i in range(n):
+            if valid >> i & 1:
+                p = self.PINS.get(names[i], -1) if want & 1 else nums[i]
+                if want & 1 and p >= 0:
+                    pins[i] = p
+                if want & 2 and p >= 0:
+                    vals[i] = self.pin(p)
+        if want & 0x10:
+            adc = self.ADC
+        if want & 0x20:
+            total = self.adc * times
+        log("board question:", {k: v for i, k in enumerate(names) if valid >> i & 1 for v in [(pins[i], vals[i])]}, "adc", adc, total, "x", times)
+        return [num(0), struct.pack(f"<{2 * n + 2}I", *pins, *vals, adc, total)]
+
+    def call(self, op, a):
+        try:
+            if op in (0x4001, 0x4002, 0x4003):
+                name = a[0].split(b"\0")[0].decode("ascii", "replace")
+                r = -5 if op == 0x4001 else self.ADC if op == 0x4003 else self.PINS.get(name, -5)
+                return [num(r)] * 2
+            if op == 0x4004:
+                return [num(-5)] * 3
+            if op == 0x4005:
+                slot = self.SLOTS.get(a[0].split(b"\0")[0].decode("ascii", "replace"))
+                t = word(a[2])
+                return [num(0), num(slot[t])] if slot and t < len(slot) else [num(-5)] * 2
+            if op == 0x4006:
+                return [num(self.pin(word(a[0])))] * 2
+            if op == 0x4007:
+                return [num(self.adc)] * 2
+            if op == 0x4008:
+                return [num(0), struct.pack("<H16x", 4)]
+            if op == 0x4009:
+                return self.board(a[0])
+            if op == 0x400D:
+                return [num(0)] * 2
+            if op == 0x400E:
+                log("asked for setting", a[0][2:].split(b"\0")[0])
+                return [num(0), b"\x0f" * 68]
+            if op == 0x400F:                    # the modem stops if it gets no device name
+                v = self.PROPS.get(a[0].split(b"\0")[0].decode("ascii", "replace"), "").encode()
+                return [num(len(v)), v + b"\0"]
+        except (IndexError, struct.error) as e:
+            log(f"bad call {op:04x}: {e}")
+            return [num(-2)] * 2
+        log(f"unknown call {op:04x}", [x.hex()[:80] for x in a])
+        return [num(-1)]
+
+
+def values(body):
+    """count, then length + padded data each"""
+    n, off, out = word(body), 4, []
+    for _ in range(min(n, 16)):
+        ln = u32.unpack_from(body, off)[0]
+        out.append(bytes(body[off + 4:off + 4 + ln]))
+        off += 4 + (ln + 3 & ~3)
+    return out
+
+
+def pack(vals):
+    return num(len(vals)) + b"".join(num(len(v)) + v + bytes(-len(v) & 3) for v in vals)
+
+
+class Service:
+    def __init__(self):
+        self.files, self.calls, self.part = Files(), Calls(), {}
+        self.clients, self.pending, self.line, self.current, self.command = {}, [], b"", None, ""
+        self.look, self.stir, self.jobs, self.watchers, self.status = threading.Event(), threading.Event(), queue.Queue(), [], {}
+        self.way, self.lost, self.apn, self.internet = threading.Event(), False, "internet", "off"
+        try:
+            self.data = json.load(open(SETTINGS))["data"]
+        except (OSError, ValueError, KeyError):
+            self.data = False                           # it costs load, so only when asked for
+        for d in DRIVES.values():
+            os.makedirs(os.path.join(DATA, d), exist_ok=True)
+        if not os.path.isdir(os.path.join(DATA, "nvdata/md/NVRAM")):
+            sys.exit("no copy of the modem's files in " + DATA)
+        self.dev = os.open(DEV, os.O_RDWR | os.O_NONBLOCK | os.O_CLOEXEC)
+        self.sys = next(os.path.join(SYS, d) for d in os.listdir(SYS) if os.path.exists(os.path.join(SYS, d, "state")))
+        if os.path.exists(SOCK):
+            os.unlink(SOCK)
+        self.srv = socket.socket(socket.AF_UNIX)
+        self.srv.bind(SOCK)
+        os.chown(SOCK, 0, pwd.getpwuid(1000).pw_gid)  # text messages pass here
+        os.chmod(SOCK, 0o660)
+        self.srv.listen()
+
+    def state(self):
+        return open(self.sys + "/state").read().strip()
+
+    def send(self, ch, payload=b"", d0=0, d1=None, extra=0):
+        os.write(self.dev, struct.pack("<IIHHI", d0, 16 + len(payload) if d1 is None else d1, ch, 0, extra) + payload)
+
+    def packet(self, p):
+        d0, d1, ch, _, extra = struct.unpack_from("<IIHHI", p)
+        body = p[16:]
+        if ch == 14:                                    # files, long requests in pieces
+            buf = self.part.setdefault(extra, bytearray())
+            buf += body[4:] if buf else body
+            if d0 >> 31:
+                return
+            del self.part[extra]
+            op = word(buf)
+            out = pack(self.files.call(op, values(buf[4:])))
+            while True:
+                piece, out = out[:0xD80], out[0xD80:]
+                self.send(15, num(op | 0xFFFF0000) + piece, d0=(1 << 31) if out else 0, extra=extra)
+                if not out:
+                    break
+        elif ch == 32:
+            op = word(body)
+            out = pack(self.calls.call(op, values(body[4:])))
+            debug(f"call {op:04x} {[bytes(v[:40]) for v in values(body[4:])]} -> {out.hex()[:80]}")
+            self.send(33, num(op | 0xFFFF0000) + out, extra=extra)
+        elif ch == 10:
+            self.at_input(body)
+        elif ch in (0, 2):
+            log(("control" if ch == 0 else "system"), hex(d1), hex(extra), body[:64].hex())
+        else:
+            debug(f"channel {ch}: {len(body)} bytes {body[:48].hex()}")
+
+    # AT commands: one at a time, everything else is news from the modem
+    def at_input(self, data):
+        self.line += data
+        *lines, self.line = self.line.replace(b"\r", b"\n").split(b"\n")
+        for l in filter(None, lines):
+            t = l.decode("utf-8", "replace")
+            debug("AT <", t)
+            if self.current:
+                self.reply(self.current, t)
+                if t in ("OK", "ERROR") or t.startswith(("+CME ERROR", "+CMS ERROR")) \
+                        or self.command.startswith("ATD") and t in ("NO CARRIER", "BUSY", "NO ANSWER"):
+                    self.finish()
+            else:                                       # long numbers are the SIM's identity or a message
+                log("news:", re.sub(r"[0-9A-Fa-f]{15,}", "<hidden>", t))
+            if t.startswith(("+ESIM", "+EUSIM", "+CPIN", "+ECPIN")) and not (self.current and "CPIN" in self.command):
+                self.look.set()
+            if t.startswith(("+ESIM", "+CREG", "+CGREG", "+CEREG", "+CIEV")) and not self.current:
+                self.stir.set()
+            if t.startswith(("+EIF", "+CGEV: NW")) and not (self.current and "EAPNACT" in self.command):
+                self.lost = True                        # the network ended or changed the connection
+                self.way.set()
+            if t.startswith("+CMTI"):
+                self.jobs.put("fetch")
+        if self.current and self.line.strip() == b">":
+            self.reply(self.current, ">")
+            self.line = b""
+
+    def reply(self, c, t):
+        try:
+            c.send(t.encode() + b"\n")
+        except OSError:
+            pass
+
+    def finish(self):
+        self.clients.pop(self.current, None)
+        self.current.close()
+        self.current = None
+        self.start_next()
+
+    def start_next(self):
+        if self.current or not self.pending:
+            return
+        c, cmd = self.pending.pop(0)
+        try:
+            gone = not c.recv(1, socket.MSG_PEEK | socket.MSG_DONTWAIT)
+        except BlockingIOError:
+            gone = False
+        except OSError:
+            gone = True
+        if gone:                                        # gave up while it waited
+            self.clients.pop(c, None)
+            c.close()
+            return self.start_next()
+        self.current = c
+        self.command = cmd.upper()
+        self.deadline = time.monotonic() + (150 if "CMGS" in self.command else 60)
+        debug("AT >", cmd)
+        try:
+            self.send(12, cmd.encode() + b"\r")
+        except OSError as e:
+            self.reply(self.current, f"ERROR: modem is {self.state()} ({e.strerror})")
+            self.finish()
+
+    def client(self, c):
+        try:
+            d = c.recv(4096)
+        except OSError:
+            d = b""
+        if c is self.current:                           # text of an SMS after the > prompt
+            if d:
+                self.send(12, d)
+            else:
+                self.clients.pop(c, None)
+            return
+        self.clients[c] = self.clients.get(c, b"") + d
+        if b"\n" in self.clients[c]:
+            cmd = self.clients[c].split(b"\n")[0].decode("utf-8", "replace").strip()
+            if not cmd.upper().startswith("AT"):
+                self.clients.pop(c)
+                return self.order(c, cmd)
+            self.pending.append((c, cmd))
+            self.start_next()
+        elif not d:
+            self.clients.pop(c, None)
+            c.close()
+
+    def order(self, c, cmd):
+        """what is not an AT command: watch, changed, send <number of the message>, data on|off"""
+        if cmd == "watch":
+            c.setblocking(False)
+            self.watchers.append(c)
+            self.publish(self.news() if self.status else '{"modem": "starting"}', [c])
+            return
+        what, _, arg = cmd.partition(" ")
+        if what == "changed":
+            self.publish("changed")
+        elif what == "send" and arg.isdigit():
+            self.jobs.put(int(arg))
+        elif what == "data" and arg in ("on", "off"):
+            self.data = arg == "on"
+            with open(SETTINGS, "w") as f:
+                json.dump({"data": self.data}, f)
+            self.way.set()
+            if self.status:
+                self.publish(self.news())
+        self.reply(c, "OK")
+        c.close()
+
+    def publish(self, line, to=None):
+        for c in to or list(self.watchers):
+            try:
+                c.send(line.encode() + b"\n" if line else b"")
+            except OSError:                             # gone, or it does not read any more
+                self.watchers.remove(c)
+                c.close()
+
+    def news(self):
+        return json.dumps({**self.status, "data_on": self.data, "internet": self.internet})
+
+    def texts(self):
+        """Fetches new texts from the SIM and sends the ones that wait."""
+        store = Store()
+        store.give_up()
+        while True:
+            job = self.jobs.get()
+            try:
+                store.join_old()
+                if job == "fetch":
+                    ask("AT+CMGF=0")
+                    for index, pdu in re.findall(r"\+CMGL: ?(\d+)[^\n]*\n([0-9A-Fa-f]+)", ask("AT+CMGL=4")):
+                        try:
+                            m = decode(pdu)
+                        except (IndexError, ValueError) as e:
+                            log("text not understood, left on the SIM:", e)
+                            continue
+                        if m:
+                            store.received(*m)
+                        ask("AT+CMGD=" + index)
+                else:
+                    m = store.get(job)
+                    if m and m["state"] == "sending":
+                        problem = send_text(m["number"], m["text"], job)
+                        store.outcome(job, "failed" if problem else "sent", problem)
+                        log("text:", "not sent, " + problem if problem else "sent")
+            except (OSError, sqlite3.Error) as e:
+                log("texts:", e)
+            self.publish("changed")
+
+    def monitor(self):
+        """what the status bar shows"""
+        while True:
+            self.stir.clear()
+            try:
+                now = network()
+            except OSError:
+                return
+            if now != self.status:
+                self.status = now
+                self.publish(self.news())
+                self.way.set()
+            self.stir.wait(10 if now.get("sim") == "ready" else 60)
+            time.sleep(0.5)
+
+    def access_point(self):
+        """The modem wants to know the access points before it joins a 4G network, or it is turned away."""
+        m = re.search(r"\n(\d{5})\d+", ask("AT+CIMI"))
+        self.apn = APNS.get(m[1] if m else "", "internet")
+        rest = "roaming_protocol=IP;authtype=0;carrier_enabled=1;max_conns=0;max_conns_time=0;wait_time=0;bearer_bitmask=0;inactive_timer=0"
+        for c in ("AT+EAPNLOCK=1", "AT+EAPNSET", f'AT+EAPNSET="{self.apn}",1,"",""', f'AT+EAPNSET="{self.apn}",2,"type=default,ia,supl;protocol=IP;{rest}"',
+                  "AT+EAPNLOCK=0", f'AT+EIAAPN="{self.apn}",0,"IP","IP",0,"",""', "AT+EDALLOW=2,1", "AT+EDALLOW=1"):
+            r = ask(c)
+            if "OK" not in r:
+                log("access point:", c, r.strip())
+
+    def connect(self):
+        """-> whether the internet connection is up"""
+        r = ask(f'AT+EAPNACT=1,"{self.apn}","default",0')
+        m = re.search(r"\+EIF: ?(\d+), ?ifup, ?\d+, ?([\d.]+)", r)
+        if not m:
+            log("internet: refused,", re.sub(r"\s+", " ", r.split("\n", 1)[-1]).strip())
+            ask("AT+EAPNACT=0,0,0")                     # in case half of it is there
+            return False
+        with open(self.sys + "/link", "w") as f:
+            f.write(str(int(m[1]) % 100))
+        dns = [a for a in re.findall(r'"([^"]*)"', ask("AT+CGCONTRDP"))[3:5] if re.fullmatch(r"\d+(\.\d+){3}", a)]
+        with open("/proc/sys/net/ipv6/conf/wwan0/disable_ipv6", "w") as f:
+            f.write("1")
+        for c in ("ip addr flush dev wwan0", f"ip addr add {m[2]}/32 dev wwan0", "ip link set wwan0 up", "resolvectl llmnr wwan0 no",
+                  "resolvectl mdns wwan0 no", "resolvectl dns wwan0 " + " ".join(dns or ["1.1.1.1", "8.8.8.8"]), "resolvectl domain wwan0 ~.",
+                  "ip route replace default dev wwan0 metric 1000"):
+            command(c)
+        log("internet: connected")
+        return True
+
+    def disconnect(self):
+        for c in "resolvectl revert wwan0", "ip link set wwan0 down", "ip addr flush dev wwan0":
+            command(c)
+        ask("AT+EAPNACT=0,0,0")
+        log("internet: disconnected")
+
+    def roads(self):
+        """wakes surf() when Wi-Fi comes or goes"""
+        s = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 0)
+        s.bind((0, 0x40))                               # changes of the IPv4 routes
+        while True:
+            try:
+                s.recv(65536)
+            except OSError:                             # missed some
+                pass
+            self.way.set()
+
+    def surf(self):
+        """Mobile internet: on while it is wanted and nothing else leads to the internet."""
+        up, pause, later = False, 0, 0
+        while True:
+            self.way.clear()
+            if up and self.lost:
+                self.disconnect()
+                up = False
+            self.lost = False
+            here = self.status.get("data") == "on"
+            want = self.data and here and not other_way()
+            if want and not up and time.monotonic() >= later:
+                self.tell("connecting")
+                time.sleep(0 if pause else 8)           # Wi-Fi often is back in a moment, after standby too
+                if self.data and not other_way():
+                    up = self.connect()
+                    pause = 0 if up else min(max(pause * 2, 10), 600)
+                    later = time.monotonic() + pause
+            elif up and not want:
+                self.disconnect()
+                up = False
+            self.tell("on" if up else "off" if not self.data else "wifi" if other_way() else "connecting" if here else "no service")
+            self.way.wait(max(1, later - time.monotonic()) if self.data and here and not up and not other_way() else None)
+            time.sleep(1)                               # several changes come at once
+
+    def tell(self, internet):
+        if internet != self.internet:
+            self.internet = internet
+            if self.status:
+                self.publish(self.news())
+
+    def power(self, on):
+        with open(self.sys + "/power_on", "w") as f:
+            f.write(str(int(on)))
+
+    def radio(self):
+        """The radio is on only while there is a SIM card: without one it would look for networks all day."""
+        self.look.wait(3)                               # what comes earlier gets no answer
+        ask("AT+CMEE=1")
+        for f in self.texts, self.monitor, self.roads, self.surf:
+            threading.Thread(target=f, daemon=True).start()
+        on = None
+        while True:
+            self.look.clear()
+            if on is None:
+                ask("AT+CFUN=4")                        # flight mode, but it reads the SIM
+                time.sleep(3)
+            r = ask("AT+CPIN?")
+            card = "+CPIN:" in r
+            if (card or "ERROR: 10" in r) and card != on:
+                log("SIM card:", "found" if card else "none", "- radio", "on" if card else "off")
+                if card:
+                    self.access_point()
+                    ask("AT+CEMODE=2")                  # there are no calls over 4G here, so data comes first:
+                    ask("AT+CEVDP=1")                   # otherwise the network login for data takes much longer
+                    ask("AT+CFUN=1")
+                    for _ in range(10):                 # keep texts on the SIM; busy while the SIM is being read
+                        if "OK" in ask("AT+CNMI=2,1,0,0,0"):
+                            break
+                        time.sleep(2)
+                    for c in "AT+CREG=2", "AT+CGREG=2", "AT+CEREG=2", "AT+COPS=3,0":
+                        ask(c)
+                    self.jobs.put("fetch")
+                elif on:
+                    ask("AT+CFUN=4")
+                on = card
+                self.stir.set()
+            if os.path.exists(TRYING):
+                os.unlink(TRYING)                       # it runs and the phone is alive
+            self.look.wait(10 if on is None else None)
+            time.sleep(2)                               # these come in groups
+
+    def run(self):
+        self.power(False)                               # left on by a service that died
+        open(TRYING, "w").close()
+        os.sync()
+        try:
+            self.power(True)
+            self.serve()
+        finally:
+            command("ip link set wwan0 down")
+            self.power(False)
+            if os.path.exists(TRYING):
+                os.unlink(TRYING)
+
+    def serve(self):
+        last = None
+        while True:
+            waiting = [c for c in self.clients if not any(c is q for q, _ in self.pending)]
+            r, _, _ = select.select([self.dev, self.srv] + waiting, [], [], 1)
+            s = self.state()
+            if s != last:
+                log("modem:", s)
+                last = s
+                if s == "ready":
+                    threading.Thread(target=self.radio, daemon=True).start()
+                elif s in ("exception", "failed"):
+                    sys.exit("the modem stopped, see dmesg")    # systemd starts it again
+            for f in r:
+                if f == self.dev:
+                    for _ in range(64):
+                        try:
+                            p = os.read(self.dev, 16384)
+                        except BlockingIOError:
+                            break
+                        try:
+                            self.packet(p)
+                        except (OSError, struct.error) as e:
+                            log("packet failed:", e, p[:32].hex())
+                elif f is self.srv:
+                    self.clients[self.srv.accept()[0]] = b""
+                elif f in self.clients:
+                    self.client(f)
+            if self.current and time.monotonic() > self.deadline:
+                self.reply(self.current, "ERROR: no answer")
+                self.finish()
+
+
+def command(line):
+    r = subprocess.run(line.split(), capture_output=True, text=True)
+    if r.returncode:
+        log(line, "->", r.stderr.strip())
+
+
+def other_way():
+    """whether something else, like Wi-Fi, leads to the internet"""
+    with open("/proc/net/route") as f:
+        return any(w[1] == "00000000" and w[0] != "wwan0" for w in map(str.split, f.readlines()[1:]))
+
+
+def ask(cmd):
+    s = socket.socket(socket.AF_UNIX)
+    s.settimeout(65)
+    s.connect(SOCK)
+    s.sendall(cmd.encode() + b"\n")
+    out = b""
+    while d := s.recv(4096):
+        out += d
+    return out.decode("utf-8", "replace")
+
+
+CMS = {21: "The network refused it. Is there load on the SIM?", 28: "This number does not exist.", 38: "The network has a problem.", 50: "This SIM may not send texts.",
+       310: "There is no SIM card.", 330: "The SIM does not know its message centre.", 331: "There is no network.", 332: "The network did not answer."}
+
+
+def send_text(number, text, ref):
+    """-> what went wrong, or nothing"""
+    try:
+        parts = encode(number, text, ref)
+    except ValueError as e:
+        return str(e)
+    ask("AT+CMGF=0")
+    for length, pdu in parts:
+        s = socket.socket(socket.AF_UNIX)
+        s.settimeout(155)
+        s.connect(SOCK)
+        s.sendall(b"AT+CMGS=%d\n" % length)
+        got, asked = b"", False
+        while d := s.recv(4096):
+            got += d
+            if not asked and b"\n>" in b"\n" + got:
+                asked = True
+                s.sendall(pdu.encode() + b"\x1a")
+        if not re.search(rb"\+CMGS: ?\d", got):
+            m = re.search(rb"\+CM([SE]) ERROR: ?(\d+)", got)
+            if not m:
+                return "The modem gave no answer."
+            code = int(m[2])
+            return m[1] == b"S" and CMS.get(code) or f"The network did not take it (code {code})."
+    return ""
+
+
+def network():
+    """SIM, network and signal"""
+    def get(cmd, pattern):
+        m = re.search(pattern, ask(cmd))
+        return m.groups() if m else ()
+    sim = ask("AT+CPIN?")
+    out = {"modem": "ready", "sim": "ready" if "READY" in sim else "none" if "ERROR: 10" in sim else "locked" if "SIM P" in sim else "busy"}
+    if out["sim"] != "ready":
+        return out
+    act = ""
+    for name, cmd in ("calls", "AT+CREG?"), ("data", "AT+CEREG?"):
+        r = get(cmd, r'\+CE?REG: ?\d+, ?(\d+)(?:,"[^"]*","[^"]*",(\d+))?')
+        out[name] = {"0": "off", "1": "on", "2": "searching", "3": "refused", "5": "roaming", "6": "texts"}.get("".join(r[:1]), "off")
+        if out[name] in ("on", "roaming"):
+            act = act or r[1] or ""
+    out["type"] = "" if not act else "4G" if act == "7" else "2G" if act in "013" else "3G"
+    out["network"] = "".join(get("AT+COPS?", r'\+COPS: \d+,\d+,"([^"]*)"')) if act else ""
+    if out["type"] == "4G":
+        r = get("AT+CESQ", r"\+CESQ:.*,(\d+)")
+        dbm, steps = int(r[0]) - 141 if r and r[0] != "255" else None, (-128, -118, -108, -98)
+    else:
+        r = get("AT+CSQ", r"\+CSQ: ?(\d+)")
+        dbm, steps = int(r[0]) * 2 - 113 if r and r[0] != "99" else None, (-109, -103, -97, -89)
+    out["dbm"] = dbm
+    out["level"] = sum(dbm >= s for s in steps) if act and dbm is not None else 0
+    return out
+
+
+def status():
+    s = network()
+    print("SIM card: ", {"locked": "locked, needs its PIN"}.get(s["sim"], s["sim"]))
+    if s["sim"] == "ready":
+        words = {"off": "not connected", "on": "connected", "refused": "refused by the network", "roaming": "connected, roaming", "texts": "texts only"}
+        print("Calls:    ", words.get(s["calls"], s["calls"]))
+        print("Data:     ", words.get(s["data"], s["data"]))
+        if s["network"]:
+            print("Network:  ", s["network"], s["type"])
+        if s["dbm"]:
+            print("Signal:   ", s["dbm"], f"dBm ({s['level']} of 4)")
+
+
+def texts():
+    for c in reversed(Store().chats()):
+        print(c["name"] or c["number"])
+        for m in Store().chat(c["peer"]):
+            print("  " + time.strftime("%Y-%m-%d %H:%M", time.localtime(m["time"])), ">" if m["box"] == "out" else "<",
+                  m["text"].replace("\n", "\n" + " " * 21), "" if m["state"] in ("new", "read", "sent") else f"({m['state']}: {m['problem']})")
+
+
+def app(notify):
+    """For the Messages app and the phone's interface: orders come in and news go out as lines of JSON."""
+    store, lock, shown = Store(), threading.RLock(), {"peer": "", "seen": False}
+
+    def out(**what):
+        with lock:
+            print(json.dumps(what, ensure_ascii=False), flush=True)
+
+    def tell():
+        with lock:
+            if notify:
+                out(unread=store.unread())
+                news = store.untold()
+                if news:
+                    out(news=news)
+                return
+            if shown["peer"]:
+                if shown["seen"] and store.read(shown["peer"]):
+                    hand("changed")
+                out(peer=shown["peer"], messages=store.chat(shown["peer"]))
+            out(chats=store.chats())
+
+    def hand(line):
+        try:
+            return ask(line)
+        except OSError:
+            return ""
+
+    def listen():
+        while True:
+            try:
+                s = socket.socket(socket.AF_UNIX)
+                s.connect(SOCK)
+                s.sendall(b"watch\n")
+                for line in s.makefile(encoding="utf-8"):
+                    if line.strip() == "changed":
+                        if notify:
+                            time.sleep(0.5)             # an open conversation reads it first
+                        tell()
+                    else:
+                        out(status=json.loads(line))
+            except (OSError, ValueError):
+                pass
+            out(status={"modem": "off"})
+            time.sleep(3)
+
+    tell()
+    threading.Thread(target=listen, daemon=True).start()
+    for line in sys.stdin:
+        o = json.loads(line)
+        do = o.pop("do")
+        with lock:
+            if do == "open":
+                shown.update(o)
+                if o["peer"]:
+                    tell()
+                continue
+            if do == "cost":
+                out(cost=cost(o["text"]))
+                continue
+            if do == "send":
+                number = clean_number(o["number"])
+                if not number:
+                    out(problem="That is not a phone number.")
+                    continue
+                id = store.outgoing(number, o["text"])
+                shown.update(peer=key(number), seen=True)
+                out(sent=shown["peer"])
+            elif do == "again":
+                id = o["id"]
+                store.outcome(id, "sending")
+            elif do == "name":
+                store.name(o["peer"], o["name"])
+            elif do == "remove":
+                store.remove(o.get("id"), o.get("peer"))
+            elif do == "tell":                          # an order for the service
+                hand(o["line"])
+                continue
+            if do in ("send", "again") and not hand(f"send {id}"):
+                store.outcome(id, "failed", "Mobile Network is off.")
+            tell()
+        hand("changed")
+
+
+if __name__ == "__main__":
+    try:
+        if sys.argv[1:] == ["run"]:
+            signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
+            Service().run()
+        elif sys.argv[1:] == ["status"]:
+            status()
+        elif sys.argv[1:] == ["texts"]:
+            texts()
+        elif sys.argv[1:2] == ["app"]:
+            app(sys.argv[2:] == ["notify"])
+        elif len(sys.argv) == 3 and sys.argv[1] == "at":
+            text = ask(sys.argv[2])
+            print(text, end="")
+            sys.exit(0 if text.rstrip().endswith("OK") else 1)
+        else:
+            sys.exit(__doc__)
+    except (FileNotFoundError, ConnectionRefusedError):
+        sys.exit("The modem is off. Turn it on: sudo systemctl start phone-modem")
+

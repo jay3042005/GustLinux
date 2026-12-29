@@ -7,18 +7,30 @@ GustLinux runs a near-mainline Linux kernel directly on the phone. It is not a c
 The goal is one phone-specific hardware layer that several distributions can share, so you can switch distributions without redoing the port.
 
 > [!IMPORTANT]
-> **[Kernel prerelease](https://github.com/jay3042005/GustLinux/releases/tag/kernel-7.4.0-rc7-gust.1) · [Kernel source and build instructions](kernel/) · [Arch mobile UI](arch-mobile-ui/) · [Recovery guide](FLASHING.md)**
+> **[Download the Debian 13 test release](https://github.com/jay3042005/GustLinux/releases/tag/debian-13-test1) · [Installation and recovery](FLASHING.md)**
 >
-> **[Flashable boot.img](boot/)** requires an existing, prepared GustLinux Arch root and the exact reference boot layout. It is not an OS installer. The public rebuild has not been boot-tested. Hardware results below come from one development phone.
+> This is a test version for one phone model. It erases Android and all data. This exact image has not been started on a phone yet; an earlier build of it runs on the development phone.
 
 ## At a glance
 
 | | |
 |---|---|
 | Kernel | Linux 7.4-rc7, based on the `mt6768-mainline` tree, plus drivers and patches for this phone |
-| Working system | Arch Linux ARM with Hyprland and a touch interface |
-| In development | Debian 13 "trixie" ARM64 with Phosh |
-| Public release | Developer boot image, ARM64 kernel, device tree, modules, sources and mobile UI; no root filesystem image |
+| System | Debian 13 "trixie" ARM64 |
+| Interface | iOS 27 style touch interface on Hyprland and Quickshell; Phosh takes over if it does not start |
+| On a laptop | A desktop over the USB cable, with the [Phone Desktop](desktop-app/) program for Windows |
+| Download | Zip with the system, the boot image and a Windows installer |
+
+## What is in this repository
+
+| Folder | Content |
+|---|---|
+| [`debian/`](debian/) | Builds the Debian image and the interface package, with the hardware services |
+| [`ui/`](ui/) | The interface, the laptop desktop and the screen recorder |
+| [`desktop-app/`](desktop-app/) | The Windows program that shows the phone's desktop |
+| [`kernel/`](kernel/) | Kernel patches, drivers and device trees |
+| [`boot/`](boot/) | Boot images |
+| [`installer/`](installer/) | The Windows installer from the release |
 
 ## Device
 
@@ -35,7 +47,7 @@ Phones sold under the same name can contain different parts. Another display pan
 
 ## Hardware support
 
-Tested on the development phone with Arch Linux ARM. "Working" means used successfully on that phone, not guaranteed on every unit.
+Tested on one development phone. "Working" means used successfully on that phone, not guaranteed on every unit. Mobile data, SMS and standby were tested with an earlier system and not yet again with Debian.
 
 ### Working
 
@@ -51,6 +63,7 @@ Tested on the development phone with Arch Linux ARM. "Working" means used succes
 | Speaker | 16-bit audio |
 | Battery and charging | Battery level, temperature monitoring, fast charging and a charge limit |
 | Buttons | Power and volume |
+| Motion sensor | Turns the screen |
 | Flashlight | On and off, no brightness levels |
 | USB | Serial console and network connection to a computer |
 
@@ -58,7 +71,7 @@ Tested on the development phone with Arch Linux ARM. "Working" means used succes
 
 | Feature | Current state |
 |---|---|
-| Cameras | All three take pictures. Colour and autofocus still need checks, especially in daylight |
+| Cameras | The drivers take pictures with all three, but they are not in the Debian image yet |
 | Mobile data | Works on one tested SIM, with automatic network selection. 4G-only mode does not register |
 | SMS | Implemented, but not yet confirmed with real messages in both directions |
 | Standby | Suspend-to-idle works. Deep suspend is untested |
@@ -73,7 +86,6 @@ Tested on the development phone with Arch Linux ARM. "Working" means used succes
 |---|---|
 | Phone calls | Not supported; call audio is not connected |
 | Fingerprint reader | No sensor responded in tests on the development phone |
-| Motion and other sensors | Not enabled yet |
 
 **Do not rely on GustLinux for calls, including emergency calls.**
 
@@ -118,37 +130,24 @@ The charging service is essential. It applies current and temperature limits, so
 
 A distribution's own kernel package must not replace the GustLinux kernel, because it would lack the drivers and device tree for this phone.
 
-### Distribution status
-
-| Distribution | Interface | Status |
-|---|---|---|
-| Arch Linux ARM | Hyprland | Runs on the development phone |
-| Debian 13 ARM64 | Phosh | In development, not yet a supported option |
-
-Other distributions are possible in principle, but none are supported today.
+Debian 13 with this interface is the only system released here. Others are possible in principle, but not supported.
 
 ## Installation
 
-[Build the Arch mobile interface](arch-mobile-ui/README.md) for a prepared system. The resulting archive is not a disk image. See the [Fastboot and recovery guide](FLASHING.md) for device checks, the known HyperOS vendor baseline and the limits of boot-only recovery. Its private development images are not included.
+1. Unlock the bootloader and back up everything you want to keep. Get the original firmware for your phone and region, so that you can go back.
+2. Download the zip from the [release page](https://github.com/jay3042005/GustLinux/releases/tag/debian-13-test1) and unpack all of it.
+3. Switch the phone off, hold Volume Down + Power until FASTBOOT shows, and connect it to a Windows PC.
+4. Start `install.bat` and type `ERASE` when it asks.
+5. Choose a name, username, PIN and time zone on the phone.
 
-The [developer boot image](boot/) does not install a distribution. Before a complete Fastboot installer can ship, the project needs:
-
-- [ ] A Debian system that boots and passes the same hardware checks as Arch
-- [ ] Repeatable builds for the kernel, modules and distribution images
-- [ ] Images without personal data, saved networks or device-specific identifiers
-- [ ] A review of which firmware files may be redistributed
-- [ ] Checks that stop installation on the wrong device
-- [ ] Clear backup, installation and recovery instructions
-
-Any future installation will need an unlocked bootloader and will erase the data on the phone. Images made for other phones, including similar MediaTek models, should not be flashed to this one.
+The installer stops if the phone is not a `gust`, is locked, uses slot b, or a file is damaged. It writes only `userdata` and `boot_a`. Read [Installation and recovery](FLASHING.md) first.
 
 ## Roadmap
 
-1. Finish Debian ARM64 with the shared hardware layer.
-2. Boot-test the public kernel build with a clean root filesystem.
-3. Prepare and test a Fastboot package.
-4. Improve cameras, audio outputs, standby and mobile network support.
-5. Investigate sensors and call audio.
+1. Test the released image on the development phone, then on other units.
+2. Put the camera drivers into the Debian image.
+3. Check mobile data, SMS and standby again on Debian.
+4. Investigate call audio and the fingerprint reader.
 
 There are no release dates.
 
@@ -158,9 +157,9 @@ There are no release dates.
 No. Linux boots directly and replaces Android on the phone.
 
 **Can I use it as my daily phone?**
-Not at this stage. There is no complete installable release, and calls do not work.
+Not at this stage. It is a test version, and calls do not work, including emergency calls.
 
-**Can I flash a normal Debian or Arch ARM64 image?**
+**Can I flash a normal Debian ARM64 image?**
 No. It would lack the kernel, modules, firmware and charging service this phone needs.
 
 **Will it work on my POCO C65?**
@@ -168,6 +167,8 @@ Unknown. Only one phone has been tested, and hardware can vary between units.
 
 ## Credits
 
-GustLinux builds on the work of the Linux kernel, `mt6768-mainline`, Mesa and Panfrost, Arch Linux ARM, Debian, Hyprland and Phosh projects, and on published Xiaomi and MediaTek kernel sources.
+GustLinux builds on the work of the Linux kernel, `mt6768-mainline`, Mesa and Panfrost, Debian, Hyprland, Quickshell, end4-pC and Phosh projects, and on published Xiaomi and MediaTek kernel sources.
+
+The interface is under [GPL v3](ui/phone/LICENSE), the kernel work under [GPL v2](kernel/COPYING). The Wi-Fi, Bluetooth and touch firmware in the release belongs to Xiaomi, MediaTek and Novatek.
 
 GustLinux is an independent project. It is not affiliated with or endorsed by Xiaomi, POCO, MediaTek or any of the distributions named above.

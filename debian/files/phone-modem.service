@@ -1,0 +1,16 @@
+[Unit]
+Description=Mobile Network
+# Left behind when the phone froze while the modem started: then it stays off until this file is deleted.
+ConditionPathExists=!/var/lib/phone-modem-trying
+StartLimitIntervalSec=10min
+StartLimitBurst=4
+
+[Service]
+ExecStartPre=/usr/sbin/modprobe -a gust_modem gust_modemov
+ExecStart=/usr/local/bin/phone-modem run
+ExecStop=-/usr/bin/timeout 15 /usr/local/bin/phone-modem at AT+CFUN=0
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

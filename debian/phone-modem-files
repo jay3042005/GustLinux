@@ -1,0 +1,20 @@
+#!/bin/bash
+# Before the modem's first start: copies its factory files (identity, radio calibration) out of the
+# phone's own partitions. Those are only read; "noload" keeps ext4 from replaying the journal.
+set -eu
+to=/var/lib/phone-modem
+[ -d $to/nvdata/md/NVRAM ] && exit 0
+new=$to.new
+umask 077
+rm -rf $new; mkdir $new
+at=$(mktemp -d)
+trap 'mountpoint -q "$at" && umount "$at"; rmdir "$at"' EXIT
+for part in nvdata nvcfg protect1 protect2; do
+	mount -t ext4 -o ro,noload /dev/disk/by-partlabel/$part "$at"
+	cp -a "$at" $new/$part
+	umount "$at"
+done
+[ -d $new/nvdata/md/NVRAM ]
+sync
+# In one step, so a copy cut short is never taken for a good one.
+mv -T $new $to

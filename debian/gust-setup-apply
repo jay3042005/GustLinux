@@ -1,0 +1,72 @@
+#!/usr/bin/python3 -I
+"""One-time system settings from the local setup socket; never accept a command."""
+import fcntl
+import json
+import os
+import grp
+from pathlib import Path
+import pwd
+import re
+import subprocess
+import sys
+
+PENDING = Path('/etc/gust-setup.pending')
+LOGIN = Path('/etc/gust-user.pending')     # gust-rename gives the account this name
+ZONES = {'Asia/Manila', 'UTC', 'Asia/Singapore', 'Asia/Tokyo', 'Asia/Kolkata',
+         'Europe/London', 'Europe/Berlin', 'America/New_York', 'America/Los_Angeles',
+         'Australia/Sydney'}
+
+
+def validate(data):
+    if not isinstance(data, dict) or set(data) != {'name', 'user', 'pin', 'zone', 'dark', 'clock24'}:
+        raise ValueError
+    name, user, pin, zone = data['name'], data['user'], data['pin'], data['zone']
+    if not all(isinstance(x, str) for x in (name, user, pin, zone)):
+        raise ValueError
+    if not (isinstance(data['dark'], bool) and isinstance(data['clock24'], bool)):
+        raise ValueError
+    name = name.strip()
+    if not re.fullmatch(r"[a-zA-Z0-9 .'-]{1,32}", name) or not re.search('[a-zA-Z]', name):
+        raise ValueError
+    if not re.fullmatch('[a-z][a-z0-9_-]{0,30}', user):
+        raise ValueError
+    old = pwd.getpwuid(1000).pw_name
+    if user != old and user in {u.pw_name for u in pwd.getpwall()} | {g.gr_name for g in grp.getgrall()}:
+        raise ValueError
+    # "pin" is the Linux password: either a 6-12 digit PIN or 8-64 printable ASCII characters.
+    if not re.fullmatch('[0-9]{6,12}|[ -~]{8,64}', pin) or len(set(pin)) < 2 or zone not in ZONES:
+        raise ValueError
+    return name, user, old, pin, zone
+
+
+def apply(data):
+    name, user, old, pin, zone = validate(data)
+    with PENDING.open('rb') as marker:
+        fcntl.flock(marker, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if not os.path.samestat(os.fstat(marker.fileno()), PENDING.stat()):
+            raise ValueError
+        source = Path('/usr/share/zoneinfo') / zone
+        if not source.is_file():
+            raise ValueError
+        link = Path('/etc/.gust-localtime')
+        link.unlink(missing_ok=True)
+        link.symlink_to(source)
+        link.replace('/etc/localtime')
+        if Path('/etc/timezone').is_file():
+            Path('/etc/timezone').write_text(zone + '\n')
+        subprocess.run(['/usr/bin/chfn', '--full-name=' + name, old], check=True,
+                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+        subprocess.run(['/usr/sbin/chpasswd'], input=(old + ':' + pin + '\n').encode(),
+                       check=True, stdout=subprocess.DEVNULL)
+        if user != old:
+            LOGIN.write_text(user + '\n')
+        PENDING.unlink()
+
+
+if __name__ == '__main__':
+    try:
+        apply(json.loads(sys.stdin.buffer.read(1025)))
+    except (OSError, ValueError, subprocess.CalledProcessError):
+        print('ERROR')
+    else:
+        print('OK')

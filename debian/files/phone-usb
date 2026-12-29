@@ -1,0 +1,20 @@
+#!/bin/sh
+# Adds a network over the cable (CDC NCM, Windows 11 has the driver) next to the serial login that
+# initramfs/init set up. The laptop finds the phone at fe80::c65:1; no DHCP, no route, no internet over it.
+G=/sys/kernel/config/usb_gadget/g1
+[ -d $G ] || exit 0
+if [ ! -d $G/functions/ncm.usb0 ]; then
+	udc=$(ls /sys/class/udc | head -n 1)
+	mkdir $G/functions/ncm.usb0 || exit 1
+	echo 02:c6:5d:00:00:01 > $G/functions/ncm.usb0/dev_addr
+	echo 02:c6:5d:00:00:02 > $G/functions/ncm.usb0/host_addr
+	echo > $G/UDC
+	echo 0xef > $G/bDeviceClass; echo 2 > $G/bDeviceSubClass; echo 1 > $G/bDeviceProtocol
+	echo 0x0110 > $G/bcdDevice
+	ln -s $G/functions/ncm.usb0 $G/configs/c.1/ncm.usb0 || logger -t phone-usb "no network function"
+	echo "$udc" > $G/UDC
+fi
+i=$(cat $G/functions/ncm.usb0/ifname)
+sysctl -qw net.ipv6.conf.$i.accept_ra=0 net.ipv6.conf.$i.accept_dad=0
+ip link set "$i" up
+ip -6 addr replace fe80::c65:1/64 dev "$i"

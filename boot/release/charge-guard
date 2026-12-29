@@ -1,0 +1,25 @@
+#!/bin/sh
+# Stock battery temperature limits. Temperatures are in 0.1 C, as in sysfs.
+# Stops at >= 50 C or <= 0 C, resumes between 6 and 47 C; 4.10 V from 45 C, 4.448 V again from 43 C.
+# Charge current 0 stops charging only: USB keeps powering the phone. No valid reading = stop.
+# Test: charge-guard <temperature file> <charger directory> <seconds>
+T=${1:-/sys/class/power_supply/mt6358-battery/temp}
+C=${2:-/sys/class/power_supply/bq25890-charger-0}
+MA=448000; HI=4448000; LO=4100000
+off=1; cv=0
+say() { echo "gust: $*" > /dev/kmsg; }
+while true; do
+	t=$(cat "$T" 2>/dev/null)
+	case "$t" in ''|-|*[!0-9-]*) t=9999;; esac
+	was=$off
+	if [ "$t" -ge 500 ] || [ "$t" -le 0 ]; then off=1
+	elif [ "$t" -le 470 ] && [ "$t" -ge 60 ]; then off=0; fi
+	if [ "$t" -ge 450 ]; then v=$LO; elif [ "$t" -le 430 ] || [ $cv = 0 ]; then v=$HI; else v=$cv; fi
+	[ $v = $cv ] || say "charge voltage $v uV at $t (0.1 C)"
+	cv=$v
+	[ $off = $was ] || say "charging stopped=$off at $t (0.1 C)"
+	# Written every time, so a value changed elsewhere does not stay.
+	echo $cv > "$C/constant_charge_voltage"
+	[ $off = 1 ] && echo 0 > "$C/constant_charge_current" || echo $MA > "$C/constant_charge_current"
+	sleep "${3:-10}"
+done

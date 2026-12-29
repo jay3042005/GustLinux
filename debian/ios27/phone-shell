@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs the phone interface and the keyboard, and brings the interface back if it stops.
+gsettings set org.gnome.desktop.wm.preferences button-layout ''
+gsettings set org.gnome.desktop.a11y.applications screen-keyboard-enabled true
+mkdir -p ~/.local/state/phone ~/.local/share/flatpak/exports/share/applications
+export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/usr/local/share:/usr/share"
+log=$XDG_RUNTIME_DIR/phone.log
+# The keyboard starts later so it sits above the gesture line. The dark switch restarts it.
+(sleep 4; while :; do
+	case "$(gsettings get org.gnome.desktop.interface color-scheme)" in *dark*) t=Adwaita:dark;; *) t=Adwaita;; esac
+	GTK_THEME=$t squeekboard >/dev/null 2>&1; sleep 0.5
+done) &
+quick=0
+while :; do
+	began=$(date +%s); qs -c phone > "$log" 2>&1; cp "$log" "$log.last"
+	if [ $(($(date +%s) - began)) -lt 15 ]; then quick=$((quick + 1)); else quick=0; fi
+	# Never leave the phone with a black screen: the session goes on with Phosh.
+	[ $quick -lt 4 ] || { touch "$XDG_RUNTIME_DIR/gust-ios27.failed"; hyprctl dispatch 'hl.dsp.exit()'; exit 1; }
+	sleep 1
+done

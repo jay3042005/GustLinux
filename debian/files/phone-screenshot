@@ -1,0 +1,9 @@
+#!/bin/sh
+# phone-screenshot: the phone's screen. phone-screenshot area: a part of the desktop on the laptop, also copied.
+d=$HOME/Pictures/Screenshots; mkdir -p "$d"; f=$d/$(date +%Y%m%d-%H%M%S).png
+if [ "$1" = area ]; then
+	sleep 0.2; at=$(slurp) || exit 0
+	grim -g "$at" "$f" && wl-copy -t image/png < "$f"
+else
+	sleep 0.6; grim -o DSI-1 "$f"     # the panel needs a moment to close
+fi && notify-send -i "$f" "Screenshot saved" "$f"

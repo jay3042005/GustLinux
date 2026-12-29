@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Load, speed and temperature of the graphics chip, as root: load=12 mhz=400 temp=47. Settings > About asks for it.
+The driver only counts its work while `profiling` is on, so that is on for one second and then off again."""
+import glob, os, time
+
+GPU = "/sys/bus/platform/devices/13040000.gpu/"
+
+def read(p):
+    with open(p) as f: return f.read().strip()
+
+def work():  # nanoseconds of work so far, for each engine of each program
+    found = {}
+    for fd in glob.iglob("/proc/[0-9]*/fd/*"):
+        try:
+            if os.readlink(fd) != "/dev/dri/renderD128": continue
+            info = dict(l.split(":", 1) for l in read(fd.replace("/fd/", "/fdinfo/")).splitlines() if ":" in l)
+        except OSError: continue
+        for k, v in info.items():
+            if k.startswith("drm-engine-"): found[info["drm-client-id"].strip(), k] = int(v.split()[0])
+    return found
+
+def switch(to):
+    with open(GPU + "profiling", "w") as f: f.write(to)
+
+was = read(GPU + "profiling")
+if was == "0": switch("1")
+try:
+    a, begin = work(), time.monotonic_ns()
+    time.sleep(1)
+    b, took = work(), time.monotonic_ns() - begin
+finally:
+    if was == "0": switch("0")
+# Vertex and fragment work run side by side: the busier one is the load.
+busy = {}
+for (client, engine), n in b.items(): busy[engine] = busy.get(engine, 0) + n - a.get((client, engine), n)
+hot = next(z for z in glob.glob("/sys/class/thermal/thermal_zone*/") if read(z + "type") == "gpu-thermal")
+print(f"load={min(100, round(100 * max(busy.values(), default=0) / took))} mhz={int(read(GPU + 'devfreq/13040000.gpu/cur_freq')) // 1000000} temp={round(int(read(hot + 'temp')) / 1000)}")

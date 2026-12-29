@@ -1,0 +1,61 @@
+// The motion sensors. Android leaves them to the SCP processor, which does not run here.
+/dts-v1/;
+/plugin/;
+
+&pio {
+	sensor_i2c_pins: sensor-i2c-pins {
+		pins-bus {
+			pinmux = <0x5101>, <0x5401>;	/* GPIO81 SDA1, GPIO84 SCL1 */
+			bias-pull-up;
+		};
+	};
+
+	sensor_spi_pins: sensor-spi-pins {
+		pins-bus {
+			pinmux = <0x5501>, <0x5601>, <0x5701>, <0x5801>;	/* GPIO85-88 SPI1_A: in, select, out, clock */
+			bias-disable;
+		};
+	};
+};
+
+&i2c1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&sensor_i2c_pins>;
+	clock-frequency = <400000>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	magnetometer@30 {
+		compatible = "memsic,mmc5603";
+		reg = <0x30>;
+		vdd-supply = <&mt6358_vio28_reg>;
+	};
+};
+
+&spi1 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&sensor_spi_pins>;
+	mediatek,pad-select = <0>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	accelerometer@0 {
+		compatible = "bosch,bma253";	/* chip ID 0xfa. Android also knows phones with an SC7A20 or a mir3da here. */
+		reg = <0>;
+		/*
+		 * Slow on purpose: the driver sends its next command right after the one
+		 * that wakes the chip, and if that comes too soon the chip stays asleep.
+		 */
+		spi-max-frequency = <50000>;
+		/* A quarter turn from the screen: upright reads +9 on the chip's X. */
+		mount-matrix = "0", "1", "0",
+			       "-1", "0", "0",
+			       "0", "0", "1";
+		spi-cpol;
+		spi-cpha;
+		vdd-supply = <&mt6358_vio28_reg>;
+		vddio-supply = <&mt6358_vio18_reg>;
+	};
+};

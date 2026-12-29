@@ -1,0 +1,8 @@
+#!/bin/bash
+# Standby. Not without gust_sleep (the display and Wi-Fi would not come back) and not with a
+# cable in (charge-guard could not watch the temperature). The clock wakes the phone every
+# 15 minutes, in case a cable was plugged in without waking it.
+[ -d /sys/module/gust_sleep ] || { echo "gust_sleep is not loaded" >&2; exit 1; }
+[ "$(cat /sys/class/power_supply/bq25890-charger-0/online)" = 0 ] || exit 0
+rtcwake -m no -s 900 > /dev/null
+exec systemctl suspend

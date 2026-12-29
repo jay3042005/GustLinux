@@ -1,0 +1,10 @@
+#!/usr/bin/python3 -I
+# The first time: takes over light/dark and the clock from the setup.
+import json, subprocess
+from pathlib import Path
+f = Path.home() / ".local/state/phone/config.json"
+if not f.exists():
+    get = lambda k: subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", k], capture_output=True, text=True).stdout.strip(" '\n")
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"appearance": {"dark": get("color-scheme") == "prefer-dark"},
+                             "time": {"format": "hh:mm" if get("clock-format") == "24h" else "h:mm AP"}}))

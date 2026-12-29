@@ -1,0 +1,9 @@
+[Unit]
+Description=Network over the USB cable
+After=NetworkManager.service systemd-sysctl.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/phone-usb
+[Install]
+WantedBy=multi-user.target

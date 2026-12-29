@@ -1,0 +1,9 @@
+[Unit]
+Description=Switch idle processor cores off
+ConditionPathExists=!/var/lib/gust-idle-trying
+
+[Service]
+ExecStart=/usr/local/bin/gust-idle
+
+[Install]
+WantedBy=multi-user.target

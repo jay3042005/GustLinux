@@ -1,0 +1,8 @@
+#!/bin/sh
+# The light on the back: phone-torch on|off. GPIO 151 is the steady light, GPIO 30 the short bright
+# flash of the camera. That one is only made for 0.4 s, so it is held off here.
+case "$1" in
+	on) systemctl -q is-active phone-torch || exec systemd-run -q --collect --unit phone-torch -p ExecStopPost="/usr/bin/gpioset -c gpiochip0 -t0 151=0 30=0" /usr/bin/gpioset -c gpiochip0 30=0 151=1 ;;
+	off) exec systemctl stop phone-torch ;;
+	*) echo "phone-torch on|off"; exit 2 ;;
+esac

@@ -1,0 +1,17 @@
+#!/bin/bash
+# Started by phosh.service. First the setup, then the iOS 27 interface; Phosh if that was chosen or does not work.
+[ -e /etc/gust-setup.pending ] && exec /usr/local/libexec/first-session
+phosh() { export XDG_CURRENT_DESKTOP=Phosh:GNOME XDG_SESSION_DESKTOP=phosh; exec /usr/bin/phosh-session; }
+[ -e ~/.config/gust-ui-phosh ] && phosh
+export XDG_CURRENT_DESKTOP=Hyprland XDG_SESSION_DESKTOP=Hyprland QT_QPA_PLATFORM=wayland MOZ_ENABLE_WAYLAND=1
+bad=$XDG_RUNTIME_DIR/gust-ios27.failed; rm -f "$bad"
+/usr/libexec/gust-ios27/first-config
+for try in 1 2; do
+	began=$SECONDS
+	start-hyprland -- -c /usr/share/gust-ios27/hyprland.lua
+	[ -e "$bad" ] && break
+	# It ran: this was a logout or a stop, phosh.service starts it again.
+	[ $((SECONDS - began)) -gt 30 ] && exit 0
+done
+echo "The iOS 27 interface did not start, using Phosh" >&2
+phosh

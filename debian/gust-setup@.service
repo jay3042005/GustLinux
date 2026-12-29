@@ -1,0 +1,14 @@
+[Unit]
+Description=Complete the local GustLinux account once
+ConditionPathExists=/etc/gust-setup.pending
+
+[Service]
+ExecStart=/usr/local/libexec/gust-setup-apply
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+LimitCORE=0
+RuntimeMaxSec=30s

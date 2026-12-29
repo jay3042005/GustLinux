@@ -1,0 +1,14 @@
+[Unit]
+Description=GustLinux first-run account setup
+ConditionPathExists=/etc/gust-setup.pending
+
+[Socket]
+ListenStream=/run/gust-setup.sock
+SocketUser=1000
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
