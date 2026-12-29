@@ -9,7 +9,7 @@ The goal is one phone-specific hardware layer that several distributions can sha
 > [!IMPORTANT]
 > **[Kernel prerelease](https://github.com/jay3042005/GustLinux/releases/tag/kernel-7.4.0-rc7-gust.1) · [Kernel source and build instructions](kernel/) · [Arch mobile UI](arch-mobile-ui/) · [Recovery guide](FLASHING.md)**
 >
-> The kernel is a developer component, not a Fastboot image. There is no complete OS installer. Hardware results below come from one development phone, not a boot test of the public rebuild.
+> **[Flashable boot.img](boot/)** requires an existing, prepared GustLinux Arch root and the exact reference boot layout. It is not an OS installer. The public rebuild has not been boot-tested. Hardware results below come from one development phone.
 
 ## At a glance
 
@@ -18,7 +18,7 @@ The goal is one phone-specific hardware layer that several distributions can sha
 | Kernel | Linux 7.4-rc7, based on the `mt6768-mainline` tree, plus drivers and patches for this phone |
 | Working system | Arch Linux ARM with Hyprland and a touch interface |
 | In development | Debian 13 "trixie" ARM64 with Phosh |
-| Public release | ARM64 kernel, device tree, modules, sources and mobile UI; no system images |
+| Public release | Developer boot image, ARM64 kernel, device tree, modules, sources and mobile UI; no root filesystem image |
 
 ## Device
 
@@ -131,7 +131,7 @@ Other distributions are possible in principle, but none are supported today.
 
 [Build the Arch mobile interface](arch-mobile-ui/README.md) for a prepared system. The resulting archive is not a disk image. See the [Fastboot and recovery guide](FLASHING.md) for device checks, the known HyperOS vendor baseline and the limits of boot-only recovery. Its private development images are not included.
 
-The plan is a Fastboot package with a boot image and a matching distribution image. Before a first release it needs:
+The [developer boot image](boot/) does not install a distribution. Before a complete Fastboot installer can ship, the project needs:
 
 - [ ] A Debian system that boots and passes the same hardware checks as Arch
 - [ ] Repeatable builds for the kernel, modules and distribution images

@@ -1,10 +1,10 @@
 # POCO C65 (`gust`) ARM64 kernel
 
-[Download the developer prerelease](https://github.com/jay3042005/GustLinux/releases/tag/kernel-7.4.0-rc7-gust.1). **Do not flash any of these files directly.** `Image.gz` is the compressed ARM64 kernel, not an Android boot image. The matching `mt6768-xiaomi-gust.dtb` is already embedded in Linux. It does not replace the stock device tree used by Xiaomi's bootloader. This rebuild has not been boot-tested on hardware.
+[Download the developer prerelease](https://github.com/jay3042005/GustLinux/releases/tag/kernel-7.4.0-rc7-gust.1). **Only the separate [boot.img](../boot/) is packaged for Fastboot.** `Image.gz` is the compressed ARM64 kernel, not an Android boot image. The matching `mt6768-xiaomi-gust.dtb` is already embedded in Linux. It does not replace the stock device tree used by Xiaomi's bootloader. This rebuild has not been boot-tested on hardware.
 
 The release includes the kernel, Linux DTB, `config`, a `modules.tar.gz` tree with modules and runtime overlays, and `gust-kernel-source.tar.zst`. Use the supplied `SHA256SUMS` to check the downloaded assets. GitHub's automatic source ZIP contains only this repository; download the **named source archive** for the pinned upstream trees too.
 
-This is not an installer. A working system also needs a compatible boot header, stock DTB, initramfs, device firmware and a prepared root filesystem with charging and hardware services. Neither Android partition backups nor those runtime components are supplied. Do not mix these modules with a different build, including the earlier development kernel. See [device checks and recovery](../FLASHING.md) before changing anything.
+This is not an installer. The separate boot image supplies a compatible header, reference DTB table and initramfs, but no device firmware or root filesystem with charging and hardware services. Do not mix these modules with a different build, including the earlier development kernel. See [device checks and recovery](../FLASHING.md) before changing anything.
 
 ## Rebuild from the source asset
 

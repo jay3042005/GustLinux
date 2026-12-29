@@ -32,6 +32,10 @@ The working port was made after a One UI 6 port, not a clean stock install. Extr
 
 Never write preloader, lk, tee, gz, md1img, partition tables, nv*, persist, protect*, proinfo or calibration partitions. Do not use someone else's partition dumps. `fastboot boot` crashed the loader on this device; slot B is not a verified fallback.
 
+## Public boot image for a prepared Arch system
+
+Read the [boot image prerequisites, checksum, flash and rollback procedure](boot/README.md). Only `boot.img` is packaged for `boot_a`. It requires matching modules and a prepared Arch root, not stock Android. It has not been tested on hardware. The private files below are not needed for this path.
+
 ## Linux installation order (developer images only)
 
 **Do not use the [kernel prerelease](kernel/README.md) as a Fastboot image.** `Image.gz` has no Android boot header, initramfs or stock bootloader DTB. Neither it nor the standalone Linux DTB, modules or source archive can replace the private images in the examples below.
