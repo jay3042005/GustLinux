@@ -11,6 +11,9 @@ What you need
   - The original firmware for your phone and region, so that you can go back.
   - Windows 10 or 11, a USB cable, and 2.6 GB of free space for this folder.
 
+  - Android must have started once since the last firmware flash or data wipe.
+    If not, Wi-Fi, Bluetooth and mobile data will be missing in Debian.
+
 How to install
   1. Unpack the whole zip.
   2. Switch the phone off. Hold Volume Down + Power until FASTBOOT shows.
@@ -18,12 +21,13 @@ How to install
   4. Double-click install.bat and type ERASE when it asks.
   5. On the phone choose a name, username, PIN and time zone.
 
-It writes only the partitions userdata and boot_a. It never touches the
-bootloader, the modem's calibration or the partition table.
+The installer writes only the partitions userdata and boot_a and makes slot a
+active. At each start Debian marks slot a as working (partition misc), as
+Android does. The bootloader, the modem's calibration and the partition table
+are never written.
 
-Works: display, touch, speaker, charging, brightness. Known problem: Wi-Fi,
-Bluetooth and mobile data can fail after a fresh install. The screen does not
-rotate yet. Does not work: phone calls, INCLUDING EMERGENCY CALLS,
+Works: display, touch, rotation, speaker, charging, brightness, Wi-Fi,
+Bluetooth, mobile data. Does not work: phone calls, INCLUDING EMERGENCY CALLS,
 and the fingerprint reader.
 
 SSH is off until you switch it on:  sudo systemctl enable --now ssh

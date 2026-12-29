@@ -41,8 +41,8 @@ install -Dm644 -t "$R/usr/share/alsa/ucm2/gust" debian/ucm/{gust,HiFi}.conf
 mkdir -p "$R/usr/share/alsa/ucm2/conf.d/gust"
 ln -s ../../gust/gust.conf "$R/usr/share/alsa/ucm2/conf.d/gust/gust.conf"
 install -Dm644 -t "$R/etc/wireplumber/wireplumber.conf.d" debian/ucm/50-gust.conf
-install -Dm755 -t "$R/usr/local/bin" debian/files/{charge-guard,gust-wifi,gust-idle,gust-bt,fastboot}
-install -Dm644 -t "$S" debian/files/gust-{wifi,idle,bt}.service
+install -Dm755 -t "$R/usr/local/bin" debian/files/{charge-guard,gust-wifi,gust-idle,gust-bt,gust-slot,fastboot}
+install -Dm644 -t "$S" debian/files/gust-{wifi,idle,bt,slot}.service
 install -Dm644 debian/files/wifi-powersave.conf "$R/etc/NetworkManager/conf.d/gust-wifi.conf"
 install -Dm644 debian/files/sleep-gust.conf "$R/etc/systemd/sleep.conf.d/gust.conf"
 # SIM: driver, service and text messages. The modem's factory files are copied on the phone, never put in the image.
@@ -122,7 +122,7 @@ c visudo -cqf /etc/sudoers.d/gust-ios27
 systemctl --quiet --root="$R" enable gust-setup.socket
 systemctl --quiet --root="$R" disable ssh.service ssh.socket NetworkManager-wait-online.service
 systemctl --quiet --root="$R" mask hibernate.target hybrid-sleep.target suspend-then-hibernate.target
-systemctl --quiet --root="$R" enable phone-modem.service charge-guard.service gust-wifi.service gust-bt.service gust-idle.service phosh.service NetworkManager.service bluetooth.service systemd-resolved.service systemd-timesyncd.service serial-getty@ttyGS0.service
+systemctl --quiet --root="$R" enable phone-modem.service charge-guard.service gust-wifi.service gust-bt.service gust-idle.service gust-slot.service phosh.service NetworkManager.service bluetooth.service systemd-resolved.service systemd-timesyncd.service serial-getty@ttyGS0.service
 systemctl --quiet --root="$R" set-default graphical.target
 systemctl --quiet --root="$R" --global enable pipewire.socket pipewire-pulse.socket wireplumber.service
 # Check the actual ARM64 executables under binfmt/QEMU and service paths before packing.
@@ -137,7 +137,7 @@ c sh -n /usr/local/libexec/gust-rename
 grep -q "^const TAKEN = \[\];" "$R/usr/local/share/gust/welcome.html"
 systemctl --root="$R" is-enabled --quiet gust-setup.socket
 for driver in gust_backlight gust_sensorov gust_modem gust_modemov gust_poweroff gust_battery gust_overlay gust_sound gust_sleep wlan_drv_gen4m_6768 mtk_stp_hci novatek-nvt-ts-spi; do c modprobe -n -S "$V" "$driver"; done
-for unit in phone-modem phosh charge-guard gust-wifi gust-bt gust-idle NetworkManager serial-getty@ttyGS0; do systemctl --root="$R" is-enabled --quiet "$unit.service"; done
+for unit in phone-modem phosh charge-guard gust-wifi gust-bt gust-idle gust-slot NetworkManager serial-getty@ttyGS0; do systemctl --root="$R" is-enabled --quiet "$unit.service"; done
 [[ ! -e $R/home/poco/.ssh && ! -e $R/root/.ssh && ! -e $R/usr/bin/pacman && -x $R/usr/bin/Hyprland && -x $R/usr/bin/qs && -x $R/usr/libexec/gust-ios27/session && -e $R/usr/lib/aarch64-linux-gnu/dri/panfrost_dri.so ]]
 [[ $(c passwd -S poco) == 'poco P '* && $(c passwd -S root) == 'root L '* ]]
 [[ ! -e $R/usr/bin/qemu-aarch64-static ]]

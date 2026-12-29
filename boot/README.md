@@ -1,6 +1,6 @@
 # Boot images
 
-The [Debian release](https://github.com/jay3042005/GustLinux/releases/tag/debian-13-test1) contains the boot image that runs on the development phone; its start files are in [`release/`](release/). Use that one.
+The [Debian release](https://github.com/jay3042005/GustLinux/releases/tag/debian-13-test2) contains the boot image that runs on the development phone; its start files are in [`release/`](release/). Use that one.
 
 ## Separate developer image
 

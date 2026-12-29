@@ -1,6 +1,6 @@
 @echo off
 rem GustLinux installer for the POCO C65 (gust). Erases Android and everything on the phone.
-rem Writes two partitions only: userdata and boot_a.
+rem Writes two partitions only, userdata and boot_a, and makes slot a active.
 rem Test without a phone:  set FASTBOOT=path\to\another\fastboot  before starting this.
 setlocal EnableExtensions DisableDelayedExpansion
 title GustLinux installer
@@ -49,7 +49,7 @@ if /i "%GOT%"=="yes" set "WHY=The phone is in fastbootd. Restart it into the nor
 call :ask unlocked
 if /i not "%GOT%"=="yes" set "WHY=The bootloader is locked. Unlock it first." & goto wrong
 call :ask current-slot
-if /i not "%GOT%"=="a" set "WHY=Slot '%GOT%' is active. Only slot a is supported." & goto wrong
+if /i not "%GOT%"=="a" set "WHY=Slot '%GOT%' is active. Only slot a is supported." & goto slot
 call :ask partition-size:boot_a
 if /i not "%GOT%"=="4000000" set "WHY=The boot partition has an unexpected size, %GOT%." & goto wrong
 
@@ -70,6 +70,8 @@ set /a N=0
 for /f %%p in ('dir /b /on debian\part*.simg') do call :part %%p || goto failed
 echo   [4/4] Installing the boot image
 call :run flash boot_a boot.img || goto failed
+rem A fresh count of start tries. The system marks the slot as good when it runs.
+call :run set_active a || goto failed
 
 echo.
 echo   Done. The phone starts now. The first start can take a few minutes;
@@ -124,6 +126,13 @@ goto stop
 :wrong
 echo   STOPPED: %WHY%
 echo   Nothing was changed.
+goto stop
+:slot
+echo   STOPPED: %WHY%
+echo   Nothing was changed. If GustLinux was on this phone and stopped starting, run
+echo   these two commands and then start install.bat again:
+echo     "%FASTBOOT%" set_active a
+echo     "%FASTBOOT%" reboot bootloader
 goto stop
 :failed
 echo.

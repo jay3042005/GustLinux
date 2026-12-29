@@ -1,0 +1,23 @@
+#!/usr/bin/python3
+"""Tells the bootloader that this start worked, as Android does after each start. Without it every start uses up
+one of a few tries of slot a, and then the phone changes to slot b, where no system is.
+Only bits of slot a in the 32 bytes of Android's bootloader_control (misc + 2048) are changed, and only if the
+record is whole. gust-slot [FILE]"""
+import os, struct, sys, zlib
+AT, TRIES, GOOD = 2048, 0x70, 0x80
+f = os.open(sys.argv[1] if len(sys.argv) > 1 else "/dev/disk/by-partlabel/misc", os.O_RDWR)
+old = os.pread(f, 32, AT)
+if len(old) != 32 or old[4:8] != b"BCAB" or struct.unpack("<I", old[28:])[0] != zlib.crc32(old[:28]):
+    sys.exit("no valid slot record, nothing changed")
+a = old[12]
+if a & 0x0f == 0:
+    sys.exit("slot a is switched off, nothing changed")
+if a & GOOD:
+    sys.exit(print("slot a is already marked as good"))
+new = bytearray(old[:28])
+new[12] = a | GOOD | (0 if a & TRIES else 0x10)
+new += struct.pack("<I", zlib.crc32(new))
+if os.pwrite(f, new, AT) != 32:
+    sys.exit("could not write the slot record")
+os.fsync(f)
+print("slot a marked as good")

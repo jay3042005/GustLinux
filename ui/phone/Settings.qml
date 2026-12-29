@@ -125,7 +125,7 @@ FloatingWindow {
                         visible: menu.fits("wallpaper glass style colour color accent icons picture home screen widgets icons grid layout size columns app names labels animation display brightness dark mode refresh rate hz sound volume desktop laptop screen resolution 720p 1080p hz refresh")
                         NavRow { visible: menu.fits("wallpaper glass style colour color accent icons picture"); page: "style"; symbol: "palette"; tone: "#32ade6"; name: "Wallpaper & Glass" }
                         NavRow { visible: menu.fits("home screen widgets icons grid layout size columns app names labels animation"); page: "home"; symbol: "apps"; tone: "#5e5ce6"; name: "Home Screen"; status: HomeGrid.columns + " x " + HomeGrid.rows }
-                        NavRow { visible: menu.fits("display brightness dark mode refresh rate hz"); page: "display"; symbol: "brightness_medium"; tone: "#0a84ff"; name: "Display"; status: Config.options.phone.refreshRate + " Hz" }
+                        NavRow { visible: menu.fits("display brightness dark mode refresh rate hz rotation rotate landscape"); page: "display"; symbol: "brightness_medium"; tone: "#0a84ff"; name: "Display"; status: Config.options.phone.refreshRate + " Hz" }
                         NavRow { visible: menu.fits("sound volume"); page: "sound"; symbol: "volume_up"; tone: "#ff375f"; name: "Sound"; status: Sys.outputName }
                         NavRow { visible: menu.fits("desktop laptop screen resolution 720p 1080p hz refresh"); page: "desk"; symbol: "desktop_windows"; tone: "#0a84ff"; name: "Desktop"; status: (Config.options.phone.deskSize === "1280x720" ? "720p" : "1080p") + ", " + Config.options.phone.deskHz + " Hz" }
                     }
@@ -181,6 +181,7 @@ FloatingWindow {
                                 visible: win.at === "display"
                                 footer: "90 Hz moves smoother, 60 Hz uses less battery. The screen blinks once when you switch."
                                 Choice { title: "Refresh Rate"; path: "phone.refreshRate"; options: [{ text: "60 Hz", value: 60 }, { text: "90 Hz", value: 90 }] }
+                                Choice { title: "Rotation"; path: "phone.rotationLock"; options: [{ text: "Automatic", value: false }, { text: "Locked", value: true }] }
                                 Choice { title: "Auto-Lock"; path: "phone.screenTimeout"; options: win.timeouts }
                                 Choice { title: "Screen Recording Sound"; path: "phone.recordSound"; options: [{ text: "None", value: "none" }, { text: "Apps", value: "app" }, { text: "Microphone", value: "mic" }] }
                             }

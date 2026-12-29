@@ -19,6 +19,11 @@ Item {
     Component.onCompleted: count(visible)
     Component.onDestruction: count(false)
 
+    StyledText {
+        visible: !Sys.wifi
+        width: parent.width - 32; x: 16; y: 24; horizontalAlignment: Text.AlignHCenter; wrapMode: Text.Wrap; color: Appearance.colors.colSubtext
+        text: "Wi-Fi is not there yet. It starts about a minute after the phone. If it never comes, and Bluetooth and the SIM are missing too, the phone's factory data is empty. The installer's README says what to do."
+    }
     ListView {
         anchors.fill: parent
         clip: true

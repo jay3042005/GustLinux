@@ -28,7 +28,7 @@ PanelWindow {
     WlrLayershell.namespace: "phone-probe"
     color: "transparent"
     mask: Region {}
-    onHeightChanged: Ui.keyboardUp = height > 100 && height < 650
+    onHeightChanged: Ui.keyboardUp = height > 50 && height < Ui.screen.height - 100
 }
 PanelWindow {
     screen: Ui.screen

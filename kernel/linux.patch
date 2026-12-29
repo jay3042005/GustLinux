@@ -330,3 +330,73 @@ index 6af181190..46498b64f 100644
  
  	/* Get ID for the device */
  	mutex_lock(&bq25890_id_mutex);
+diff --git a/drivers/rtc/rtc-mt6397.c b/drivers/rtc/rtc-mt6397.c
+--- a/drivers/rtc/rtc-mt6397.c
++++ b/drivers/rtc/rtc-mt6397.c
+@@ -17,6 +17,17 @@
+ #include <linux/rtc.h>
+ #include <linux/mfd/mt6397/rtc.h>
+ 
++/*
++ * The vendor kernel counts the years from 1968. This driver used to count
++ * them from 1900, such a value (100 and up) is still read correctly.
++ */
++#define RTC_YEAR_BASE	68
++
++static int mtk_rtc_year(int reg)
++{
++	return reg < 100 ? reg + RTC_YEAR_BASE : reg;
++}
++
+ static int mtk_rtc_write_trigger(struct mt6397_rtc *rtc)
+ {
+ 	int ret;
+@@ -78,7 +89,7 @@
+ 	tm->tm_mday = data[RTC_OFFSET_DOM];
+ 	tm->tm_wday = data[RTC_OFFSET_DOW];
+ 	tm->tm_mon = data[RTC_OFFSET_MTH] & RTC_TC_MTH_MASK;
+-	tm->tm_year = data[RTC_OFFSET_YEAR];
++	tm->tm_year = mtk_rtc_year(data[RTC_OFFSET_YEAR]);
+ 
+ 	ret = regmap_read(rtc->regmap, rtc->addr_base + RTC_TC_SEC, sec);
+ exit:
+@@ -120,7 +131,7 @@
+ 	data[RTC_OFFSET_DOM] = tm->tm_mday;
+ 	data[RTC_OFFSET_DOW] = tm->tm_wday;
+ 	data[RTC_OFFSET_MTH] = tm->tm_mon;
+-	data[RTC_OFFSET_YEAR] = tm->tm_year;
++	data[RTC_OFFSET_YEAR] = tm->tm_year - RTC_YEAR_BASE;
+ 
+ 	mutex_lock(&rtc->lock);
+ 	ret = regmap_bulk_write(rtc->regmap, rtc->addr_base + RTC_TC_SEC,
+@@ -166,7 +177,7 @@
+ 	tm->tm_hour = data[RTC_OFFSET_HOUR] & RTC_AL_HOU_MASK;
+ 	tm->tm_mday = data[RTC_OFFSET_DOM] & RTC_AL_DOM_MASK;
+ 	tm->tm_mon = data[RTC_OFFSET_MTH] & RTC_AL_MTH_MASK;
+-	tm->tm_year = data[RTC_OFFSET_YEAR] & RTC_AL_YEA_MASK;
++	tm->tm_year = mtk_rtc_year(data[RTC_OFFSET_YEAR] & RTC_AL_YEA_MASK);
+ 
+ 	tm->tm_mon--;
+ 
+@@ -202,7 +213,7 @@
+ 	data[RTC_OFFSET_MTH] = ((data[RTC_OFFSET_MTH] & ~(RTC_AL_MTH_MASK)) |
+ 				(tm->tm_mon & RTC_AL_MTH_MASK));
+ 	data[RTC_OFFSET_YEAR] = ((data[RTC_OFFSET_YEAR] & ~(RTC_AL_YEA_MASK)) |
+-				(tm->tm_year & RTC_AL_YEA_MASK));
++				((tm->tm_year - RTC_YEAR_BASE) & RTC_AL_YEA_MASK));
+ 
+ 	if (alm->enabled) {
+ 		ret = regmap_bulk_write(rtc->regmap,
+@@ -371,10 +382,8 @@
+ 	device_init_wakeup(&pdev->dev, true);
+ 
+ 	rtc->rtc_dev->ops = &mtk_rtc_ops;
+-	rtc->rtc_dev->range_min = RTC_TIMESTAMP_BEGIN_1900;
+-	rtc->rtc_dev->range_max = mktime64(2027, 12, 31, 23, 59, 59);
+-	rtc->rtc_dev->start_secs = mktime64(1968, 1, 2, 0, 0, 0);
+-	rtc->rtc_dev->set_start_time = true;
++	rtc->rtc_dev->range_min = mktime64(1968, 1, 2, 0, 0, 0);
++	rtc->rtc_dev->range_max = mktime64(2067, 12, 31, 23, 59, 59);
+ 
+ 	ret = devm_rtc_register_device(rtc->rtc_dev);
+ 	if (ret)

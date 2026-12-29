@@ -11,7 +11,8 @@ import qs.modules.common.widgets
 Item {
     id: root
     readonly property real unit: 70
-    readonly property real gap: (width - 48 - 4 * unit) / 3
+    readonly property bool flat: width > height     // the phone lies on its side: every two rows go beside the two before
+    readonly property real gap: (Math.min(width, 392) - 48 - 4 * unit) / 3
     readonly property real step: unit + gap
     readonly property real p: Math.max(0, Math.min(1, Ui.progress))
     readonly property var player: Mpris.players.values.find(m => m.isPlaying) ?? Mpris.players.values[0] ?? null
@@ -25,7 +26,7 @@ Item {
         property int wide: 1
         property int tall: 1
         readonly property real k: Math.max(0, Math.min(1, (root.p - 0.07 * row) / (1 - 0.35)))
-        x: col * root.step; y: row * root.step
+        x: (root.flat ? col + 4 * Math.floor(row / 2) : col) * root.step; y: (root.flat ? row % 2 : row) * root.step
         width: wide * root.step - root.gap; height: tall * root.step - root.gap
         opacity: k
         transform: [Scale { origin.x: cell.width / 2; xScale: 0.82 + 0.18 * cell.k; yScale: xScale }, Translate { y: (cell.k - 1) * (26 + 16 * cell.row) }]
@@ -64,10 +65,12 @@ Item {
 
     Item {
         id: grid
-        x: 24; width: parent.width - 48
-        anchors { top: crown.bottom; topMargin: 16; bottom: parent.bottom }
+        width: root.flat ? 12 * root.step - root.gap : parent.width - 48
+        x: (parent.width - width) / 2
+        y: root.flat ? 134 : 104; height: root.flat ? 2 * root.step : parent.height - y
+        transformOrigin: root.flat ? Item.Top : Item.Center
         opacity: 1 - sheet.k
-        scale: 1 - 0.06 * sheet.k
+        scale: (root.flat ? Math.min(1, (parent.width - 40) / width) : 1) * (1 - 0.06 * sheet.k)
         visible: opacity > 0
         Cell {
             col: 0; row: 0; wide: 2; tall: 2
@@ -130,6 +133,7 @@ Item {
         Cell { col: 1; row: 5; Toggle { anchors.fill: parent; symbol: "desktop_windows"; tone: "#0a84ff"; toggled: Desk.on || Desk.starting; opacity: toggled || Desk.laptop ? 1 : 0.55; holds: true; onSwitched: { Desk.toggle(); if (Desk.starting) Ui.close(); } onHeld: Ui.page = "desk" } }
         // Mobile data. Hold: the page in Settings.
         Cell { col: 2; row: 5; Toggle { anchors.fill: parent; symbol: "swap_vert"; tone: "#34c759"; toggled: Mobile.dataOn; opacity: Mobile.sim ? 1 : 0.55; holds: true; onSwitched: Mobile.sim ? Mobile.switchData() : Ui.settings("mobile"); onHeld: Ui.settings("mobile") } }
+        Cell { col: 3; row: 5; Toggle { anchors.fill: parent; symbol: toggled ? "screen_lock_rotation" : "screen_rotation"; tone: "#ff3b30"; toggled: Config.options.phone.rotationLock; onSwitched: Config.options.phone.rotationLock = !toggled } }
     }
 
     // Wi-Fi, Bluetooth and power open as a sheet of glass out of the control center.
@@ -146,7 +150,7 @@ Item {
         transformOrigin: shownPage === "power" ? Item.TopRight : Item.TopLeft
         x: 14; width: parent.width - 28
         anchors { top: parent.top; topMargin: 44 }
-        height: shownPage === "power" ? 250 : shownPage === "record" ? 246 : shownPage === "desk" ? 358 : Math.min(620, parent.height - 100)
+        height: Math.min(parent.height - (root.flat ? 72 : 100), shownPage === "power" ? 250 : shownPage === "record" ? 246 : shownPage === "desk" ? 358 : 620)
         radius: 36; solid: 0.62; dark: shownPage === "power" || Appearance.m3colors.darkmode
         MouseArea { anchors.fill: parent }
         IconButton { id: back; x: 12; y: 12; symbol: "chevron_left"; onClicked: Ui.page = "" }

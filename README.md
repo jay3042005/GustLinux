@@ -7,9 +7,9 @@ GustLinux runs a near-mainline Linux kernel directly on the phone. It is not a c
 The goal is one phone-specific hardware layer that several distributions can share, so you can switch distributions without redoing the port.
 
 > [!IMPORTANT]
-> **[Download the Debian 13 test release](https://github.com/jay3042005/GustLinux/releases/tag/debian-13-test1) · [Installation and recovery](FLASHING.md)**
+> **[Download the Debian 13 test release](https://github.com/jay3042005/GustLinux/releases/tag/debian-13-test2) · [Installation and recovery](FLASHING.md)**
 >
-> This is a test version for one phone model. It erases Android and all data. It starts on the development phone, but **Wi-Fi, Bluetooth and mobile data did not work there after a fresh install**. The cause is being looked into.
+> This is a test version for one phone model. It erases Android and all data. It runs on the development phone. **Before you install, the original Android must have started once since the last firmware flash or data wipe**, or Wi-Fi, Bluetooth and mobile data will be missing: their factory data comes from the phone itself.
 
 ## At a glance
 
@@ -64,13 +64,13 @@ Tested on one development phone. "Working" means used successfully on that phone
 | Battery and charging | Battery level, temperature monitoring, fast charging and a charge limit |
 | Buttons | Power and volume |
 | Flashlight | On and off, no brightness levels |
+| Rotation | Apps turn with the phone; the home and lock screen stay upright. There is a lock in the control center |
 | USB | Serial console and network connection to a computer |
 
 ### Partial or limited
 
 | Feature | Current state |
 |---|---|
-| Motion sensor | The driver is included, but the screen does not rotate yet |
 | Cameras | The drivers take pictures with all three, but they are not in the Debian image yet |
 | Mobile data | Works on one tested SIM, with automatic network selection. 4G-only mode does not register |
 | SMS | Implemented, but not yet confirmed with real messages in both directions |
@@ -134,17 +134,17 @@ Debian 13 with this interface is the only system released here. Others are possi
 
 ## Installation
 
-1. Unlock the bootloader and back up everything you want to keep. Get the original firmware for your phone and region, so that you can go back.
-2. Download the zip from the [release page](https://github.com/jay3042005/GustLinux/releases/tag/debian-13-test1) and unpack all of it.
+1. Unlock the bootloader, start Android once, and back up everything you want to keep. Get the original firmware for your phone and region, so that you can go back.
+2. Download the zip from the [release page](https://github.com/jay3042005/GustLinux/releases/tag/debian-13-test2) and unpack all of it.
 3. Switch the phone off, hold Volume Down + Power until FASTBOOT shows, and connect it to a Windows PC.
 4. Start `install.bat` and type `ERASE` when it asks.
 5. Choose a name, username, PIN and time zone on the phone.
 
-The installer stops if the phone is not a `gust`, is locked, uses slot b, or a file is damaged. It writes only `userdata` and `boot_a`. Read [Installation and recovery](FLASHING.md) first.
+The installer stops if the phone is not a `gust`, is locked, uses slot b, or a file is damaged. It writes only `userdata` and `boot_a` and makes slot a the active one. Read [Installation and recovery](FLASHING.md) first.
 
 ## Roadmap
 
-1. Test the released image on the development phone, then on other units.
+1. Test on other units.
 2. Put the camera drivers into the Debian image.
 3. Check mobile data, SMS and standby again on Debian.
 4. Investigate call audio and the fingerprint reader.

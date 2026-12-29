@@ -68,7 +68,7 @@ Singleton {
 
     // hyprland.lua picks the display mode from the saved options.
     Connections { target: Config.options.phone; function onRefreshRateChanged() { rate.restart(); } }
-    Timer { id: rate; interval: 500; onTriggered: Quickshell.execDetached(["hyprctl", "reload"]) }
+    Timer { id: rate; interval: 500; onTriggered: { Quickshell.execDetached(["hyprctl", "reload"]); Turn.again(); } }
 
     // Short press: screen off or on. Hold: power menu.
     GlobalShortcut {

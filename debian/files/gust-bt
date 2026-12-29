@@ -3,11 +3,12 @@
 # (crash), it is skipped; delete the flag to try again.
 F=/var/lib/gust-bt.trying; A=/var/lib/gust-bt.address
 [ -e $F ] && { echo "last try did not finish, Bluetooth skipped; rm $F to retry"; exit 0; }
-if [ ! -s $A ]; then	# the address from the factory, only read
+grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' $A 2>/dev/null || {	# the address from the factory, only read
 	d=$(mktemp -d); mount -o ro,noload /dev/disk/by-partlabel/nvdata "$d" &&
 		{ od -An -tx1 -N6 "$d/APCFG/APRDEB/BT_Addr" | xargs | tr ' ' : > $A; umount "$d"; }
 	rmdir "$d"
-fi
+	grep -qE '^([0-9a-f]{2}:){5}[0-9a-f]{2}$' $A || { rm -f $A; echo "no Bluetooth address in nvdata, Bluetooth skipped"; exit 1; }
+}
 for i in {1..60}; do [ -d /sys/class/net/wlan0 ] && break; sleep 0.5; done
 touch $F; sync
 modprobe mtk_stp_hci address="$(cat $A)"; r=$?

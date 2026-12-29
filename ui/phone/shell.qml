@@ -18,6 +18,7 @@ ShellRoot {
     Panels {}
     Popup {}
     WifiAsk {}
+    readonly property int turned: Turn.now      // made here, or nothing would start it
     Volume {}
     Charging {}
     Lock {}
@@ -27,6 +28,7 @@ ShellRoot {
     Desktop {}
     IpcHandler {
         target: "phone"
+        function turn(edge: string): void { Turn.edge = edge; }
         function home(): void { Ui.home(); }
         function open(name: string): void { Ui.open(name); }
         function page(name: string): void { Ui.page = name; }

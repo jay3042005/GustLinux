@@ -1,0 +1,8 @@
+[Unit]
+Description=Tell the bootloader that slot a starts
+After=phosh.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/gust-slot
+[Install]
+WantedBy=graphical.target

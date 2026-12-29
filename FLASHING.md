@@ -22,9 +22,11 @@ The tested phone is POCO C65 `gust`, SKU `c3upg`, family `gale`, slot **a**, unl
 
 ## Install Debian
 
-Download the zip from the [release page](https://github.com/jay3042005/GustLinux/releases/tag/debian-13-test1), unpack all of it, bring the phone into bootloader Fastboot and start `install.bat`. It checks its own files and the phone, asks for `ERASE`, writes `userdata` and `boot_a` and restarts the phone. What happened is in `install-log.txt`.
+Download the zip from the [release page](https://github.com/jay3042005/GustLinux/releases/tag/debian-13-test2), unpack all of it, bring the phone into bootloader Fastboot and start `install.bat`. It checks its own files and the phone, asks for `ERASE`, writes `userdata` and `boot_a`, makes slot a active and restarts the phone. What happened is in `install-log.txt`.
 
 - **It erases Android and all data.**
+- **Before you install, the original Android must have started once since the last firmware flash or data wipe.** Android fills the `nvdata` partition at its first start. Debian copies the Wi-Fi, Bluetooth and SIM factory data from there and never writes it.
+- At each start Debian marks slot a as working in the `misc` partition, as Android does. Without that the bootloader changes to slot b after a few starts, where no system is.
 - The first start can take longer. Then choose a name, username, PIN and time zone on the phone.
 - SSH is off. To turn it on: `sudo systemctl enable --now ssh`.
 - If the installer stops with an error, the phone stays in Fastboot. Read the message, correct the cause and start it again.
@@ -40,6 +42,8 @@ The installer replaces Android, so you need a complete official Xiaomi Fastboot 
 - **Never use a script or option with "lock" in its name.** [Mi Flash can default to delete and lock](https://www.mi.com/global/support/faq/details/KA-07238). Locking with the wrong software can leave the phone unusable.
 - Xiaomi's script writes the whole phone, including its protected start firmware. Use only a version that is not older than the firmware already on the phone.
 - If the version is unclear or Fastboot does not appear, use an authorized Xiaomi repair center.
+
+- If HyperOS stays on its logo after GustLinux `debian-13-test1`: that version stored the year so that Android read 2094. Later versions store it correctly.
 
 ## Never
 

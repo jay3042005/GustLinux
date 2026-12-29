@@ -74,6 +74,7 @@ Singleton {
                 property list<string> scaleOverrides: [] // apps with a size of their own
                 property bool askPassword: true
                 property int screenTimeout: 60 // seconds, 0 = never
+                property bool rotationLock: false
                 property bool standby: true
                 property bool serverAwake: false // no standby above 20 %, for the home server
                 property string recordSound: "app" // none, app, mic
